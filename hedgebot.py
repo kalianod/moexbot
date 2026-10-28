@@ -19,16 +19,53 @@ from typing import Dict, List, Optional, Tuple, Any
 import hashlib
 from pathlib import Path
 import sys
+import smtplib
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+import html as html_escape
+
+# [NEW 2026-10-28] SSL-patch для MOEX ISS: на сервере проблемы с цепочкой сертификатов.
+# По образцу backfill_futoi_ngv6.py (который успешно загружал данные).
+import ssl
+_dc = ssl.create_default_context
+def _nv(*a, **k):
+    c = _dc(*a, **k)
+    c.check_hostname = False
+    c.verify_mode = ssl.CERT_NONE
+    return c
+ssl.create_default_context = _nv
 
 # Загрузка переменных окружения
 load_dotenv()
 TELEGRAM_TOKEN = os.getenv('TELEGRAM_TOKEN')
 TELEGRAM_CHAT_ID = os.getenv('TELEGRAM_CHAT_ID')
 
-# Проверка обязательных переменных
-if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
-    print("❌ КРИТИЧЕСКАЯ ОШИБКА: Не заданы TELEGRAM_TOKEN или TELEGRAM_CHAT_ID в .env файле")
-    sys.exit(1)
+# [NEW 2026-10-28] Email конфигурация (используются те же креды, что в notify_otc_email.py)
+SMTP_HOST = os.getenv('SMTP_HOST', 'smtp.yandex.ru')
+SMTP_PORT = int(os.getenv('SMTP_PORT', '465'))
+SMTP_USER = os.getenv('SMTP_USER')
+SMTP_PASSWORD = os.getenv('SMTP_PASSWORD')
+EMAIL_TO = os.getenv('EMAIL_TO', SMTP_USER)
+
+# [NEW 2026-10-28] Канал уведомлений: email | telegram | both
+NOTIFY_CHANNEL = os.getenv('NOTIFY_CHANNEL', 'email').lower().strip()
+if NOTIFY_CHANNEL not in ('email', 'telegram', 'both'):
+    print(f"⚠️ Некорректный NOTIFY_CHANNEL='{NOTIFY_CHANNEL}', использую 'email'")
+    NOTIFY_CHANNEL = 'email'
+
+# [NEW 2026-10-28] Флаг для отключения критических уведомлений (>2%), если не нужны
+CRITICAL_ALERTS_ENABLED = os.getenv('CRITICAL_ALERTS_ENABLED', 'true').lower() in ('1', 'true', 'yes')
+
+# [CHANGED 2026-10-28] Проверка TELEGRAM_TOKEN — только если канал требует Telegram.
+# Раньше был безусловный exit(1), что ломало email-only режим.
+if NOTIFY_CHANNEL in ('telegram', 'both'):
+    if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
+        print("❌ КРИТИЧЕСКАЯ ОШИБКА: NOTIFY_CHANNEL требует TELEGRAM_TOKEN/TELEGRAM_CHAT_ID в .env")
+        sys.exit(1)
+if NOTIFY_CHANNEL in ('email', 'both'):
+    if not SMTP_USER or not SMTP_PASSWORD:
+        print("❌ КРИТИЧЕСКАЯ ОШИБКА: NOTIFY_CHANNEL требует SMTP_USER/SMTP_PASSWORD в .env")
+        sys.exit(1)
 
 # Настройка расширенного логирования
 LOG_DIR = Path("logs")
@@ -52,7 +89,6 @@ detailed_handler = logging.FileHandler(LOG_DIR / 'detailed.log', encoding='utf-8
 detailed_handler.setFormatter(logging.Formatter('%(asctime)s - %(message)s'))
 detailed_logger.addHandler(detailed_handler)
 detailed_logger.setLevel(logging.INFO)
-
 
 
 # [NEW 2026-08-30] Класс для работы с SQLite (основное хранилище, JSON - fallback)
@@ -86,6 +122,19 @@ class SQLiteStorage:
             )
             row = cursor.fetchone()
             if row:
+                # [FIX 2026-10-28] P2: TTL для SQLite-кэша.
+                # Раньше кэш из SQLite возвращался вечно (без проверки timestamp),
+                # что при недоступном API (прокси упал) давало "замороженные" сигналы.
+                index_key = cache_key.split('_')[0]
+                ttl = INDEX_CONFIG.get(index_key, {}).get('cache_ttl', 300)
+                ts_str = row['timestamp']
+                try:
+                    age = (datetime.now() - datetime.fromisoformat(ts_str)).total_seconds()
+                    if age >= ttl:
+                        logger.debug(f"SQLite-кэш EXPIRED для {cache_key} (age={age:.0f}s, ttl={ttl}s)")
+                        return None
+                except Exception as e:
+                    logger.warning(f"Не удалось проверить TTL для {cache_key}: {e}, отдаю данные")
                 df_dict = json.loads(row['data_json'])
                 df = pd.DataFrame(
                     df_dict['data'],
@@ -167,11 +216,11 @@ class SQLiteStorage:
                 try:
                     signals.append({
                         'index': row['index_name'], 'signal': row['signal'],
-                        'price': float(row['price']), 'timestamp': row['timestamp'],  # [FIX] float()
+                        'price': float(row['price']), 'timestamp': row['timestamp'],
                         'date': row['date'], 'time': row['time']
                     })
                 except (TypeError, ValueError):
-                    continue  # [FIX] пропуск битых строк (BLOB)
+                    continue
             return list(reversed(signals))
         except Exception as e:
             logger.error(f"❌ Ошибка чтения сигналов из SQLite: {e}")
@@ -196,11 +245,11 @@ class SQLiteStorage:
                 try:
                     signals.append({
                         'index': row['index_name'], 'signal': row['signal'],
-                        'price': float(row['price']), 'timestamp': row['timestamp'],  # [FIX] float()
+                        'price': float(row['price']), 'timestamp': row['timestamp'],
                         'date': row['date'], 'time': row['time']
                     })
                 except (TypeError, ValueError):
-                    continue  # [FIX] пропуск битых строк (BLOB)
+                    continue
             return signals
         except Exception as e:
             logger.error(f"❌ Ошибка чтения сегодняшних сигналов из SQLite: {e}")
@@ -290,7 +339,7 @@ class DataCache:
         self.cache_file = Path(cache_file)
         self.cache = {}
         self.timestamps = {}
-        self.sqlite = SQLiteStorage()  # [NEW] SQLite как основное хранилище
+        self.sqlite = SQLiteStorage()
         self.load_cache()
     
     def load_cache(self):
@@ -355,7 +404,7 @@ class DataCache:
     
     def get(self, key: str) -> Optional[pd.DataFrame]:
         """Получить данные из кэша (SQLite приоритет, JSON fallback)"""
-        # [NEW] Сначала пробуем SQLite
+        # [NEW] Сначала пробуем SQLite (TTL проверяется внутри get_cache)
         sqlite_df = self.sqlite.get_cache(key)
         if sqlite_df is not None:
             return sqlite_df
@@ -376,7 +425,7 @@ class DataCache:
     def set(self, key: str, data: pd.DataFrame):
         """Сохранить данные в кэш (SQLite + JSON для совместимости)"""
         try:
-            self.sqlite.set_cache(key, data)  # [NEW] SQLite
+            self.sqlite.set_cache(key, data)
             self.cache[key] = (data, datetime.now())
             logger.debug(f"Данные закэшированы для {key}")
             self.save_cache()
@@ -392,7 +441,7 @@ class SignalHistory:
         self.max_history = max_history
         self.history = {}
         self.performance = {}
-        self.sqlite = SQLiteStorage()  # [NEW] SQLite как основное хранилище
+        self.sqlite = SQLiteStorage()
         self.load_history()
     
     def load_history(self):
@@ -458,17 +507,15 @@ class SignalHistory:
         if len(self.history[index]) > self.max_history:
             self.history[index] = self.history[index][-self.max_history:]
         
-        self.sqlite.add_signal(index, signal, price, timestamp)  # [NEW] SQLite
+        self.sqlite.add_signal(index, signal, price, timestamp)
         logger.debug(f"Сигнал добавлен в историю: {index} - {signal} по {price}")
         self.save_history()
     
     def get_recent_signals(self, index: str, limit: int = 5) -> List[Dict]:
         """Получить последние сигналы для индекса (SQLite приоритет)"""
-        # [NEW] Сначала SQLite
         sqlite_signals = self.sqlite.get_recent_signals(index, limit)
         if sqlite_signals:
             return sqlite_signals
-        # Fallback: JSON
         if index in self.history:
             signals = self.history[index][-limit:]
             for signal in signals:
@@ -479,11 +526,9 @@ class SignalHistory:
     
     def get_today_signals(self, index: str) -> List[Dict]:
         """Получить сегодняшние сигналы для индекса (SQLite приоритет)"""
-        # [NEW] Сначала SQLite
         sqlite_signals = self.sqlite.get_today_signals(index)
         if sqlite_signals:
             return sqlite_signals
-        # Fallback: JSON
         today = datetime.now().strftime('%Y-%m-%d')
         if index in self.history:
             return [s for s in self.history[index] if s['date'] == today]
@@ -625,22 +670,37 @@ class FinalIndexBot:
         self.chat_id = chat_id
         logger.info("🚀 Инициализация FinalIndexBot")
         
+        # [NEW 2026-10-28] SMTP-конфиг (загружен на уровне модуля)
+        self.smtp_host = SMTP_HOST
+        self.smtp_port = SMTP_PORT
+        self.smtp_user = SMTP_USER
+        self.smtp_password = SMTP_PASSWORD
+        self.email_to = EMAIL_TO
+        self.notify_channel = NOTIFY_CHANNEL
+        logger.info(f"📬 Канал уведомлений: {self.notify_channel}")
+        
         # Исключён MCFTR из списка отслеживаемых индексов
         self.indexes = ['IMOEX', 'CNYRUB_TOM', 'GLDRUB_TOM']
         self.api = MoexIndexAPI()
-        # [FIX 2026-08-30] Увеличенный таймаут для отправки больших сообщений через медленный VPN
-        # [FIX 2026-08-30] Увеличенный таймаут для медленного VPN (GercVPN)
-        self._request = HTTPXRequest(
-            connection_pool_size=16,
-            connect_timeout=60.0,
-            read_timeout=120.0,
-            write_timeout=60.0,
-            pool_timeout=60.0
-        )
-        self.bot = Bot(token=telegram_token, request=self._request)
-        logger.info("🔧 Bot создан с таймаутом read=120s")
+        
+        # [CHANGED 2026-10-28] Bot создаётся только если канал требует Telegram.
+        # При email-only — self.bot = None (не тратим ресурсы и не зависим от токена).
+        if self.notify_channel in ('telegram', 'both'):
+            self._request = HTTPXRequest(
+                connection_pool_size=16,
+                connect_timeout=60.0,
+                read_timeout=120.0,
+                write_timeout=60.0,
+                pool_timeout=60.0
+            )
+            self.bot = Bot(token=telegram_token, request=self._request)
+            logger.info("🔧 Bot создан с таймаутом read=120s")
+        else:
+            self.bot = None
+            logger.info("📧 Telegram отключён (notify_channel=%s)", self.notify_channel)
+        
         self.history = SignalHistory()
-        self.sqlite = SQLiteStorage()  # [NEW] SQLite как основное хранилище
+        self.sqlite = SQLiteStorage()
         
         self.states = {
             index: {
@@ -673,12 +733,10 @@ class FinalIndexBot:
     
     def load_states(self):
         """Загрузить состояния (SQLite приоритет, JSON fallback)"""
-        # [NEW] Сначала SQLite
         sqlite_states, sqlite_stats = self.sqlite.load_states()
         if sqlite_states or sqlite_stats:
             for index in self.indexes:
                 if index in sqlite_states:
-                    # [FIX 2026-08-30] update() вместо замены + .get() — защита от неполных словарей
                     self.states[index].update(sqlite_states[index])
                     for time_key in ['last_update', 'last_signal_time']:
                         val = self.states[index].get(time_key)
@@ -693,7 +751,6 @@ class FinalIndexBot:
                     self.global_stats[time_key] = datetime.fromisoformat(self.global_stats[time_key])
             logger.info("✅ Состояния бота загружены из SQLite")
             return
-        # Fallback: JSON
         try:
             states_file = Path("bot_states.json")
             if states_file.exists():
@@ -734,7 +791,6 @@ class FinalIndexBot:
     
     def save_states(self):
         """Сохранить состояния (SQLite + JSON для совместимости)"""
-        # [NEW] Сохраняем в SQLite
         states_to_save_sqlite = {}
         for index, state in self.states.items():
             states_to_save_sqlite[index] = state.copy()
@@ -746,7 +802,6 @@ class FinalIndexBot:
             if global_stats_sqlite[time_key] and isinstance(global_stats_sqlite[time_key], datetime):
                 global_stats_sqlite[time_key] = global_stats_sqlite[time_key].isoformat()
         self.sqlite.save_states(states_to_save_sqlite, global_stats_sqlite)
-        # Fallback: JSON
         try:
             states_file = Path("bot_states.json")
             states_to_save = {}
@@ -775,26 +830,172 @@ class FinalIndexBot:
             logger.error(f"❌ Ошибка сохранения состояний: {e}")
     
     async def send_message(self, text):
-        """Отправка сообщения в Telegram с retry и progressive timeout"""
-        # [FIX 2026-08-30] retry с прогрессивным таймаутом для медленного VPN
+        """Отправка сообщения в Telegram с retry (только если канал включает Telegram)"""
+        # [NEW 2026-10-28] Guard: если email-only, пропускаем
+        if not self.bot:
+            logger.debug("Telegram отключён (notify_channel), пропускаем send_message")
+            return False
+        # [FIX 2026-10-28] Ловим Exception, а не только TelegramError —
+        # httpx ошибки (Pool timeout, ConnectError) иногда не оборачиваются в TelegramError.
         max_attempts = 3
         for attempt in range(1, max_attempts + 1):
             try:
                 await self.bot.send_message(chat_id=self.chat_id, text=text, parse_mode='Markdown')
                 logger.info(f"✅ Сообщение отправлено в Telegram (попытка {attempt})")
                 return True
-            except TelegramError as e:
-                logger.warning(f"⚠️ Попытка {attempt}/{max_attempts}: {e}")
-                # Последняя попытка — без Markdown
+            except Exception as e:
+                logger.warning(f"⚠️ Попытка {attempt}/{max_attempts}: {type(e).__name__}: {e}")
                 if attempt == max_attempts:
                     try:
-                        await self.bot.send_message(chat_id=self.chat_id, text=text[:4000])  # лимит Telegram
+                        await self.bot.send_message(chat_id=self.chat_id, text=text[:4000])
                         logger.info("✅ Сообщение отправлено без Markdown")
                         return True
-                    except TelegramError as e2:
-                        logger.error(f"❌ Все попытки провалились: {e2}")
+                    except Exception as e2:
+                        logger.error(f"❌ Все попытки провалились: {type(e2).__name__}: {e2}")
                         return False
-                await asyncio.sleep(2 ** attempt)  # 2, 4, 8 секунд
+                await asyncio.sleep(2 ** attempt)
+        return False
+    
+    # [NEW 2026-10-28] Отправка email через SMTP Yandex (по образцу notify_otc_email.py)
+    def send_email(self, subject, body_html):
+        """Отправка email через SMTP Yandex. Возвращает True/False."""
+        if not self.smtp_user or not self.smtp_password:
+            logger.warning("⚠️ SMTP credentials не настроены, email не отправлен")
+            return False
+        try:
+            # MIMEMultipart с альтернативными частями: HTML основное, plain fallback
+            msg = MIMEMultipart('alternative')
+            msg['Subject'] = subject
+            msg['From'] = self.smtp_user
+            msg['To'] = self.email_to
+            
+            # Простой plain-text fallback (убираем HTML-теги через простую замену)
+            plain = body_html
+            for tag in ['<br>', '<br/>', '<br />']:
+                plain = plain.replace(tag, '\n')
+            for tag in ['</p>', '</h1>', '</h2>', '</h3>', '</tr>', '</table>']:
+                plain = plain.replace(tag, '\n')
+            # Удаляем оставшиеся теги
+            import re as _re
+            plain = _re.sub(r'<[^>]+>', '', plain)
+            plain = html_escape.unescape(plain)  # если были &amp; и т.п.
+            
+            msg.attach(MIMEText(plain, 'plain', 'utf-8'))
+            msg.attach(MIMEText(body_html, 'html', 'utf-8'))
+            
+            with smtplib.SMTP_SSL(self.smtp_host, self.smtp_port, timeout=30) as server:
+                server.login(self.smtp_user, self.smtp_password)
+                server.send_message(msg)
+            logger.info(f"✅ Email отправлен на {self.email_to} ({len(body_html)} симв.)")
+            return True
+        except Exception as e:
+            logger.error(f"❌ Ошибка отправки email: {type(e).__name__}: {e}")
+            return False
+    
+    # [NEW 2026-10-28] Диспетчер: одна точка для выбора канала
+    async def send_notification(self, subject, text_body, html_body=None):
+        """Отправка через выбранные каналы. Возвращает True, если хотя бы один канал успешен."""
+        results = []
+        
+        if self.notify_channel in ('email', 'both'):
+            if html_body:
+                email_body = html_body
+            else:
+                email_body = f"<html><body><pre>{html_escape.escape(text_body)}</pre></body></html>"
+            results.append(self.send_email(subject, email_body))
+        
+        if self.notify_channel in ('telegram', 'both'):
+            if self.bot:
+                results.append(await self.send_message(text_body))
+        
+        if not results:
+            logger.error(f"❌ Ни один канал не активен для: {subject}")
+            return False
+        if not any(results):
+            logger.error(f"❌ Не удалось отправить ни одним каналом: {subject}")
+            return False
+        return True
+    
+    # [NEW 2026-10-28] HTML-таблица для email-отчёта
+    def _build_html_report(self, signals_data, recommendations_text, history_blocks, date_str):
+        """Формирует красивый HTML-отчёт для email."""
+        rows_html = []
+        for d in signals_data:
+            status = self._get_display_status(d['signal'], d.get('prev_position'))
+            if "ОТКРЫТЬ" in status:
+                emoji, cls = "🟢", "open"
+            elif "ЗАКРЫТЬ" in status:
+                emoji, cls = "🔴", "close"
+            elif "ДЕРЖАТЬ" in status:
+                emoji, cls = "🟡", "hold"
+            else:
+                emoji, cls = "⚪", "none"
+            color = "#28a745" if d['change'] >= 0 else "#dc3545"
+            rows_html.append(
+                f'<tr>'
+                f'<td>{html_escape.escape(d["name"])}</td>'
+                f'<td style="text-align:right;font-family:monospace">{d["price"]:.2f}</td>'
+                f'<td style="text-align:center" class="{cls}">{emoji} {html_escape.escape(status)}</td>'
+                f'<td style="text-align:right;color:{color};font-family:monospace">{d["change"]:+.2f}%</td>'
+                f'</tr>'
+            )
+        
+        history_html = ""
+        for block in history_blocks:
+            if block:
+                history_html += f'<div style="font-family:monospace;font-size:12px;background:#f8f9fa;padding:10px;border-radius:5px;margin:8px 0;white-space:pre">{html_escape.escape(block)}</div>'
+        
+        return f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; font-size: 14px; color: #333; line-height: 1.5; }}
+  h2 {{ color: #1a1a1a; border-bottom: 2px solid #007bff; padding-bottom: 8px; }}
+  h3 {{ color: #495057; margin-top: 20px; }}
+  table {{ border-collapse: collapse; width: 100%; margin: 12px 0; }}
+  th {{ background: #007bff; color: white; padding: 10px 8px; text-align: left; font-weight: 600; }}
+  td {{ padding: 8px; border-bottom: 1px solid #dee2e6; }}
+  tr:nth-child(even) {{ background: #f8f9fa; }}
+  .open {{ color: #28a745; font-weight: bold; }}
+  .close {{ color: #dc3545; font-weight: bold; }}
+  .hold {{ color: #ffc107; font-weight: bold; }}
+  .none {{ color: #6c757d; }}
+  .stats {{ background: #f1f3f5; padding: 12px; border-radius: 5px; margin: 12px 0; }}
+  .recs {{ background: #fff3cd; padding: 12px; border-radius: 5px; border-left: 4px solid #ffc107; }}
+  .footer {{ color: #6c757d; font-size: 12px; margin-top: 20px; padding-top: 12px; border-top: 1px solid #dee2e6; }}
+</style>
+</head>
+<body>
+<h2>🤖 ВЕЧЕРНИЙ ОТЧЕТ — СИГНАЛЫ ИНДЕКСОВ MOEX</h2>
+<p>📅 <strong>{html_escape.escape(date_str)}</strong></p>
+
+<h3>🎯 Рекомендации</h3>
+<div class="recs">{html_escape.escape(recommendations_text).replace(chr(10), '<br>')}</div>
+
+<h3>📊 Текущие сигналы</h3>
+<table>
+<thead>
+<tr><th>Индекс</th><th style="text-align:right">Цена</th><th style="text-align:center">Сигнал</th><th style="text-align:right">Изм.</th></tr>
+</thead>
+<tbody>
+{''.join(rows_html)}
+</tbody>
+</table>
+
+{f'<h3>📜 История сегодня</h3>{history_html}' if history_html else ''}
+
+<div class="footer">
+Статистика: проверок {self.daily_stats['checks_today']},
+сигналов {self.daily_stats['signals_today']},
+критических {self.daily_stats['critical_movements_today']}
+<br>
+Всего: проверок {self.global_stats['total_checks']},
+сигналов {self.global_stats['total_signals']},
+дней {self.global_stats['days_active']}
+</div>
+</body>
+</html>"""
     
     def get_index_data(self, index):
         """Получение данных индекса"""
@@ -814,7 +1015,6 @@ class FinalIndexBot:
         prev_low = prev_candle['low']
         prev_close = prev_candle['close']
         
-        # Расчет изменения цены
         price_change = ((current_close - prev_close) / prev_close) * 100
         
         index_config = INDEX_CONFIG.get(index, {})
@@ -822,7 +1022,7 @@ class FinalIndexBot:
         threshold = index_config.get('threshold', 0.005)
         
         signal = None
-        action = None  # 'open' или 'close' или 'hold'
+        action = None
         
         if logic_type == 'standard':
             buy_threshold = prev_high * (1 + threshold)
@@ -858,36 +1058,37 @@ class FinalIndexBot:
         return signal, current_close, price_change, action
     
     def check_critical_movement(self, index: str, current_price: float, prev_price: float = None) -> Tuple[bool, str]:
-        """Проверка критического движения цены"""
+        """Проверка критического движения цены (>2% с прошлого запуска)"""
         if prev_price is None or prev_price == 0:
             return False, ""
         
         change_percent = abs((current_price - prev_price) / prev_price)
         change_abs = abs(current_price - prev_price)
         
-        if change_percent > 0.02:  # 2%
+        if change_percent > 0.02:
             direction = "рост" if current_price > prev_price else "падение"
             return True, f"📈 Критическое движение {index}: {direction} на {change_percent*100:.1f}% ({change_abs:.2f})"
         
         return False, ""
     
     async def send_critical_alert(self, index: str, message: str):
-        """Отправка уведомления о критическом движении"""
-        alert_message = (
-            f"🚨 *КРИТИЧЕСКОЕ ДВИЖЕНИЕ* 🚨\n\n"
+        """Отправка уведомления о критическом движении через текущий канал"""
+        subject = f"🚨 Критическое движение: {index}"
+        body = (
+            f"🚨 КРИТИЧЕСКОЕ ДВИЖЕНИЕ\n\n"
             f"{message}\n"
             f"Время: {datetime.now(MOSCOW_TZ).strftime('%Y-%m-%d %H:%M')}\n"
             f"Рекомендуется проверить позиции!"
         )
-        
-        sent = await self.send_message(alert_message)
+        sent = await self.send_notification(subject, body)
         if sent:
             self.daily_stats['critical_movements_today'] += 1
-            logger.info(f"🚨 Отправлено уведомление о критическом движении для {index}")
+            logger.info(f"🚨 Уведомление о критическом движении отправлено для {index}")
+        else:
+            logger.error(f"❌ Не удалось отправить критическое уведомление для {index}")
     
-    # Новая вспомогательная функция для определения статуса отображения
     def _get_display_status(self, signal: str, prev_position: Optional[str]) -> str:
-        """Возвращает статус для отображения в таблице на основе текущего сигнала и предыдущей позиции"""
+        """Возвращает статус для отображения в таблице"""
         if "ОТКРЫТЬ" in signal:
             return "ОТКРЫТЬ ХЕДЖ"
         elif "ЗАКРЫТЬ" in signal:
@@ -898,24 +1099,16 @@ class FinalIndexBot:
             return "---"
     
     def format_signal_table(self, signals_data: List[Dict]) -> str:
-        """Форматирование таблицы сигналов с новыми статусами"""
-        # Определяем максимальные длины
+        """Форматирование таблицы сигналов (текстовая версия для Telegram)"""
         max_name_len = max(len(data['name']) for data in signals_data)
-        max_name_len = min(max_name_len, 20)  # Ограничиваем имя для мобильных
+        max_name_len = min(max_name_len, 20)
         
         table_lines = []
-        
-        # Заголовок вне блока кода (чтобы был жирным)
         table_lines.append("*════ СИГНАЛЫ ИНДЕКСОВ ════*")
-        
-        # Начало блока кода для моноширинности
         table_lines.append("```")
         
-        # Шапка таблицы с увеличенной колонкой для сигнала (16 символов)
         header = f"{'ИНДЕКС':<{max_name_len}} {'ЦЕНА':>8} {'СИГНАЛ':>16} {'%':>5}"
         table_lines.append(header)
-        
-        # Разделитель строго по длине шапки
         table_lines.append("─" * len(header))
         
         for data in signals_data:
@@ -923,26 +1116,21 @@ class FinalIndexBot:
             price = data['price']
             change = data['change']
             signal = data['signal']
-            prev_position = data.get('prev_position')  # предыдущая позиция, добавленная в send_evening_report
+            prev_position = data.get('prev_position')
             
             if len(name) > max_name_len:
                 display_name = name[:max_name_len-2] + ".."
             else:
                 display_name = name
             
-            # Получаем статус для отображения
             display_status = self._get_display_status(signal, prev_position)
-            
-            # Форматируем изменение
             change_display = f"{change:+.1f}"
             
-            # Формируем строку с выравниванием
             line = f"{display_name:<{max_name_len}} {price:>8.2f} {display_status:>16} {change_display:>5}"
             table_lines.append(line)
         
-        table_lines.append("```")  # Конец блока кода
+        table_lines.append("```")
         
-        # Подсчет активных сигналов (только открытые и закрытые)
         active_signals = sum(1 for d in signals_data if "ХЕДЖ" in d['signal'] and d['signal'] != "ДЕРЖАТЬ ХЕДЖ")
         table_lines.append(f"Сводка: {active_signals} новых сигналов из {len(signals_data)}")
         table_lines.append(f"Время: {datetime.now(MOSCOW_TZ).strftime('%H:%M, %d.%m.%Y')}")
@@ -950,7 +1138,7 @@ class FinalIndexBot:
         return "\n".join(table_lines)
     
     def format_action_recommendations(self, signals_data: List[Dict]) -> str:
-        """Форматирование рекомендаций по действиям (без изменений)"""
+        """Форматирование рекомендаций по действиям"""
         recommendations = []
         
         open_actions = [d for d in signals_data if d.get('action') == 'open']
@@ -974,7 +1162,7 @@ class FinalIndexBot:
         return "\n".join(recommendations)
     
     def format_history_block(self, index: str) -> str:
-        """Форматирование блока истории для индекса (без изменений)"""
+        """Форматирование блока истории для индекса"""
         history_records = self.history.get_today_signals(index)
         if not history_records:
             return ""
@@ -1018,11 +1206,11 @@ class FinalIndexBot:
         return "\n".join(history_lines)
     
     async def send_evening_report(self):
-        """Отправка вечернего отчета (19:10) с учётом предыдущих позиций"""
+        """Отправка вечернего отчета (19:10) с учётом предыдущих позиций.
+        [REWRITTEN 2026-10-28] HTML для email + честный лог (P3 fix)."""
         logger.info("🌙 Отправка вечернего отчета...")
         
         try:
-            # Сохраняем предыдущие состояния до обновления
             prev_states = {index: self.states[index].copy() for index in self.indexes}
             
             signals_data = []
@@ -1033,7 +1221,6 @@ class FinalIndexBot:
                 if df is not None and len(df) >= 2:
                     signal, current_price, price_change, action = self.calculate_hedge_signal(df, index)
                     
-                    # Добавляем prev_position в данные для таблицы
                     prev_position = prev_states[index]['position']
                     
                     signals_data.append({
@@ -1043,10 +1230,9 @@ class FinalIndexBot:
                         'signal': signal,
                         'change': price_change,
                         'action': action,
-                        'prev_position': prev_position  # важно для определения статуса
+                        'prev_position': prev_position
                     })
                     
-                    # Проверяем критическое движение
                     prev_state = self.states[index]
                     if prev_state['last_price'] is not None:
                         is_critical, alert_msg = self.check_critical_movement(
@@ -1055,7 +1241,6 @@ class FinalIndexBot:
                         if is_critical:
                             critical_alerts.append((index, alert_msg))
                     
-                    # Обновляем состояние и сохраняем сигнал в историю
                     if signal != prev_state['current_signal'] and "ХЕДЖ" in signal:
                         self.history.add_signal(index, signal, current_price)
                         self.states[index]['signal_count'] += 1
@@ -1063,7 +1248,6 @@ class FinalIndexBot:
                         self.global_stats['total_signals'] += 1
                         self.daily_stats['signals_today'] += 1
                     
-                    # Обновляем позицию
                     if "ОТКРЫТЬ" in signal:
                         self.states[index]['position'] = 'hedge_open'
                     elif "ЗАКРЫТЬ" in signal:
@@ -1076,120 +1260,91 @@ class FinalIndexBot:
                     logger.warning(f"⚠️ {index}: данные не получены")
             
             # Формируем сообщение
-            message_lines = []
+            date_str = datetime.now(MOSCOW_TZ).strftime('%d.%m.%Y %H:%M')
+            recommendations_text = self.format_action_recommendations(signals_data)
             
-            # Заголовок
-            message_lines.append("🤖 *ВЕЧЕРНИЙ ОТЧЕТ - СИГНАЛЫ ИНДЕКСОВ MOEX*")
-            message_lines.append(f"📅 {datetime.now(MOSCOW_TZ).strftime('%d.%m.%Y')}")
-            message_lines.append("")
-            
-            # Рекомендации по действиям (самое важное!)
-            message_lines.append("🎯 *РЕКОМЕНДАЦИИ НА ЗАВТРА:*")
-            message_lines.append(self.format_action_recommendations(signals_data))
-            message_lines.append("")
-            
-            # Таблица с данными
-            if signals_data:
-                message_lines.append(self.format_signal_table(signals_data))
-                message_lines.append("")
-            
-            # История сигналов сегодня (только для индексов с сигналами)
+            # История сегодня
+            history_blocks = []
             for data in signals_data:
                 if data['action'] in ['open', 'close']:
-                    history_block = self.format_history_block(data['index'])
-                    if history_block:
-                        message_lines.append(history_block)
-                        message_lines.append("")
+                    hb = self.format_history_block(data['index'])
+                    if hb:
+                        history_blocks.append(hb)
             
-            # Статистика за день
-            message_lines.append("📊 *СТАТИСТИКА ЗА ДЕНЬ:*")
-            message_lines.append(f"• Проверок сегодня: {self.daily_stats['checks_today']}")
-            message_lines.append(f"• Новых сигналов: {self.daily_stats['signals_today']}")
-            message_lines.append(f"• Критических движений: {self.daily_stats['critical_movements_today']}")
-            message_lines.append("")
+            # === ОТПРАВКА ===
+            all_sent = True
             
-            # Общая статистика
-            message_lines.append("📈 *ОБЩАЯ СТАТИСТИКА:*")
-            message_lines.append(f"• Всего проверок: {self.global_stats['total_checks']}")
-            message_lines.append(f"• Всего сигналов: {self.global_stats['total_signals']}")
-            message_lines.append(f"• Дней работы: {self.global_stats['days_active']}")
+            # Email — 1 HTML письмо
+            if self.notify_channel in ('email', 'both'):
+                html_body = self._build_html_report(
+                    signals_data, recommendations_text, history_blocks, date_str
+                )
+                subject = f"📊 Hedge Report {datetime.now(MOSCOW_TZ).strftime('%d.%m.%Y')} — сигналов: {self.daily_stats['signals_today']}"
+                email_ok = self.send_email(subject, html_body)
+                if not email_ok:
+                    all_sent = False
+                    logger.error("❌ Email-отчёт НЕ отправлен")
             
-            # [FIX 2026-08-30] Ультра-компактный отчёт из 3 коротких сообщений
-            # GercVPN ограничивает размер пакета — каждое сообщение ≤200 символов
+            # Telegram — 3 коротких сообщения (как было, для обхода лимитов)
+            if self.notify_channel in ('telegram', 'both') and self.bot:
+                msg1 = f"🤖 ВЕЧЕРНИЙ ОТЧЕТ\n📅 {date_str}"
+                
+                open_list = [d for d in signals_data if d.get('action') == 'open']
+                close_list = [d for d in signals_data if d.get('action') == 'close']
+                
+                msg2_lines = ["🎯 РЕКОМЕНДАЦИИ:"]
+                if open_list:
+                    msg2_lines.append("🟢 ОТКРЫТЬ ХЕДЖ:")
+                    for d in open_list:
+                        msg2_lines.append(f"  {d['name'][:15]} {d['price']:.0f}")
+                if close_list:
+                    msg2_lines.append("🔴 ЗАКРЫТЬ ХЕДЖ:")
+                    for d in close_list:
+                        msg2_lines.append(f"  {d['name'][:15]} {d['price']:.0f}")
+                if not open_list and not close_list:
+                    msg2_lines.append("⚪ НЕТ СИГНАЛОВ")
+                msg2 = "\n".join(msg2_lines)
+                
+                msg3_lines = ["📊 ТЕКУЩИЕ ПОЗИЦИИ:"]
+                for d in signals_data:
+                    status = self._get_display_status(d['signal'], d.get('prev_position'))
+                    msg3_lines.append(f"{d['name'][:15]}: {status}")
+                msg3 = "\n".join(msg3_lines)
+                
+                for msg in [msg1, msg2, msg3]:
+                    ok = await self.send_message(msg)
+                    if not ok:
+                        all_sent = False
             
-            # Сообщение 1: Заголовок + дата
-            msg1 = f"🤖 ВЕЧЕРНИЙ ОТЧЕТ\n📅 {datetime.now(MOSCOW_TZ).strftime('%d.%m.%Y %H:%M')}"
-            
-            # Сообщение 2: Рекомендации (коротко)
-            open_list = [d for d in signals_data if d.get('action') == 'open']
-            close_list = [d for d in signals_data if d.get('action') == 'close']
-            
-            msg2_lines = ["🎯 РЕКОМЕНДАЦИИ:"]
-            if open_list:
-                msg2_lines.append("🟢 ОТКРЫТЬ ХЕДЖ:")
-                for d in open_list:
-                    msg2_lines.append(f"  {d['name'][:15]} {d['price']:.0f}")
-            if close_list:
-                msg2_lines.append("�� ЗАКРЫТЬ ХЕДЖ:")
-                for d in close_list:
-                    msg2_lines.append(f"  {d['name'][:15]} {d['price']:.0f}")
-            if not open_list and not close_list:
-                msg2_lines.append("⚪ НЕТ СИГНАЛОВ")
-            msg2 = "\n".join(msg2_lines)
-            
-            # Сообщение 3: Таблица (компактная)
-            msg3_lines = ["📊 ТЕКУЩИЕ ПОЗИЦИИ:"]
-            for d in signals_data:
-                status = self._get_display_status(d['signal'], d.get('prev_position'))
-                msg3_lines.append(f"{d['name'][:15]}: {status}")
-            msg3 = "\n".join(msg3_lines)
-            
-            # Отправляем 3 коротких сообщения (plain text, без Markdown)
-            for msg in [msg1, msg2, msg3]:
-                try:
-                    await self.bot.send_message(
-                        chat_id=self.chat_id,
-                        text=msg,
-                        disable_web_page_preview=True,
-                        read_timeout=60.0
-                    )
-                    logger.info(f"✅ Отправлено сообщение ({len(msg)} симв.)")
-                except Exception as e:
-                    logger.error(f"❌ Ошибка отправки: {e}")
-                    # Последняя попытка без параметров
-                    try:
-                        await self.bot.send_message(chat_id=self.chat_id, text=msg[:180])
-                    except:
-                        pass
-            
-            # Отправляем уведомления о критических движениях
-            for index, alert_msg in critical_alerts:
-                await self.send_critical_alert(index, alert_msg)
+            # Критические уведомления — только если включены и есть что отправить
+            if CRITICAL_ALERTS_ENABLED:
+                for index, alert_msg in critical_alerts:
+                    await self.send_critical_alert(index, alert_msg)
             
             # Обновляем статистику
-            self.daily_stats['report_sent'] = True
+            self.daily_stats['report_sent'] = all_sent
             self.global_stats['total_checks'] += 1
             self.daily_stats['checks_today'] += 1
             self.daily_stats['last_check_time'] = datetime.now()
-            
-            # Сохраняем состояния
             self.save_states()
             
-            logger.info(f"✅ Вечерний отчет отправлен. Сигналов сегодня: {self.daily_stats['signals_today']}")
+            # [FIX 2026-10-28] P3: честный лог (раньше был безусловный "✅")
+            if all_sent:
+                logger.info(f"✅ Вечерний отчет отправлен. Сигналов сегодня: {self.daily_stats['signals_today']}")
+            else:
+                logger.error(f"❌ Вечерний отчет отправлен ЧАСТИЧНО. Проверить каналы!")
         
         except Exception as e:
             error_msg = f"❌ Ошибка при отправке вечернего отчета: {str(e)}"
             logger.error(error_msg)
-            await self.send_message(error_msg)
+            await self.send_notification("Ошибка Hedge Bot", error_msg)
     
     async def reset_daily_stats(self):
         """Сброс ежедневной статистики (выполняется в 00:10)"""
         logger.info("🔄 Сброс ежедневной статистики")
         
-        # Увеличиваем счетчик дней
         self.global_stats['days_active'] += 1
         
-        # Сбрасываем дневную статистику
         self.daily_stats = {
             'checks_today': 0,
             'signals_today': 0,
@@ -1198,7 +1353,6 @@ class FinalIndexBot:
             'report_sent': False
         }
         
-        # Сохраняем состояния
         self.save_states()
         logger.info("✅ Ежедневная статистика сброшена")
     
@@ -1244,10 +1398,11 @@ def schedule_moscow_time(time_str: str):
 async def main():
     try:
         logger.info("🚀 Запуск бота индексов MOEX")
+        logger.info(f"📬 Канал уведомлений: {NOTIFY_CHANNEL}")
         
         bot = FinalIndexBot(TELEGRAM_TOKEN, TELEGRAM_CHAT_ID)
         
-        # Приветственное сообщение (обновлено, исключён MCFTR)
+        # [CHANGED 2026-10-28] Welcome через send_notification (единый канал)
         welcome_msg = (
             f"🤖 *БОТ СИГНАЛОВ ИНДЕКСОВ MOEX ЗАПУЩЕН*\n\n"
             f"📈 *Отслеживаемые индексы:*\n"
@@ -1267,17 +1422,19 @@ async def main():
             f" • 19:10 - вечерний отчет с рекомендациями\n"
             f" • 10:10 - тихая проверка (без уведомлений)\n"
             f" • 00:10 - сброс статистики\n\n"
-            f"🎯 *Что вы получите:*\n"
-            f" 1. Четкие статусы: ОТКРЫТЬ, ДЕРЖАТЬ, ЗАКРЫТЬ\n"
-            f" 2. Только важные уведомления\n"
-            f" 3. История сегодняшних сигналов\n"
-            f" 4. Статистика за день\n"
+            f"📬 *Канал:* {NOTIFY_CHANNEL}\n"
         )
         
-        await bot.send_message(welcome_msg)
-        logger.info("✅ Приветственное сообщение отправлено")
+        welcome_sent = await bot.send_notification(
+            "Hedge Bot запущен",
+            welcome_msg,
+            html_body=f"<html><body><pre>{html_escape.escape(welcome_msg)}</pre></body></html>"
+        )
+        if welcome_sent:
+            logger.info("✅ Приветственное сообщение отправлено")
+        else:
+            logger.warning("⚠️ Приветственное сообщение не доставлено (проверьте канал)")
         
-        # Вычисляем локальное время для расписания
         silent_check_time = schedule_moscow_time("10:10")
         evening_report_time = schedule_moscow_time("19:10")
         reset_stats_time = schedule_moscow_time("00:10")
@@ -1286,15 +1443,12 @@ async def main():
         logger.info(f"⏰ Время вечернего отчета (локальное): {evening_report_time}")
         logger.info(f"⏰ Время сброса статистики (локальное): {reset_stats_time}")
         
-        # Устанавливаем расписание
         schedule.every().day.at(silent_check_time).do(
             lambda: asyncio.create_task(bot.perform_silent_check())
         )
-        
         schedule.every().day.at(evening_report_time).do(
             lambda: asyncio.create_task(bot.send_evening_report())
         )
-        
         schedule.every().day.at(reset_stats_time).do(
             lambda: asyncio.create_task(bot.reset_daily_stats())
         )
@@ -1302,7 +1456,6 @@ async def main():
         logger.info("⏰ Бот запущен по московскому времени")
         logger.info("📅 Расписание (МСК): 10:10 (тихая проверка), 19:10 (вечерний отчет), 00:10 (сброс статистики)")
         
-        # Основной цикл
         while True:
             schedule.run_pending()
             await asyncio.sleep(60)

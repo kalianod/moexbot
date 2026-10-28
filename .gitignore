@@ -34,3 +34,8 @@ __pycache__/
 .env
 _backups_history/
 backup_wireguard_20260830/
+
+# [NEW 2026-10-28] SQLite WAL-файлы и бэкапы БД
+*.db-shm
+*.db-wal
+*.db.backup*
