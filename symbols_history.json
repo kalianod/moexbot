@@ -124,5 +124,37 @@
       "files_changed": 13,
       "errors": []
     }
+  },
+  {
+    "timestamp": "2026-11-02T14:22:56.844520",
+    "action": "ADD",
+    "symbol": "BTX6",
+    "details": {
+      "backfill_days": 5,
+      "files_changed": 12,
+      "errors": []
+    }
+  },
+  {
+    "timestamp": "2026-11-02T14:24:52.977771",
+    "action": "REMOVE",
+    "symbol": "BTV6",
+    "details": {
+      "clean_db": true,
+      "files_changed": 13,
+      "db_records_deleted": 18841,
+      "errors": []
+    }
+  },
+  {
+    "timestamp": "2026-11-02T14:25:27.931183",
+    "action": "REMOVE",
+    "symbol": "NGV6",
+    "details": {
+      "clean_db": true,
+      "files_changed": 13,
+      "db_records_deleted": 46099,
+      "errors": []
+    }
   }
 ]

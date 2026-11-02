@@ -62,7 +62,7 @@ for key in state_keys:
 
 # ==================== БОКОВАЯ ПАНЕЛЬ ====================
 st.sidebar.header("⚙️ Настройки")
-symbol = st.sidebar.selectbox("Инструмент:", ["SiZ6", "CRZ6", "MXZ6", "SiU6", "CRU6", "MXU6", "NGV6", "BRX6"])  # [MIGRATION 2026-09-23]
+symbol = st.sidebar.selectbox("Инструмент:", ["SiZ6", "CRZ6", "MXZ6", "SiU6", "CRU6", "MXU6", "BRX6", "BTX6"])  # [MIGRATION 2026-09-23]
 start_date = st.sidebar.date_input("Дата начала", value=date.today() - timedelta(days=2), format="DD.MM.YYYY")
 end_date = st.sidebar.date_input("Дата окончания", value=date.today(), format="DD.MM.YYYY")
 timeframe = st.sidebar.selectbox("Таймфрейм:", ["5M", "10M", "1H", "1D"])
@@ -922,6 +922,39 @@ else:
             ), row=num_rows, col=1)
             
         fig.update_yaxes(title_text="ΔOI (контр.)", row=num_rows, col=1)
+
+        # ========== [ADD 2026-10-29] РАМКИ YUR_SIGNALS ==========
+        import sqlite3 as _sqlite3
+        _yur_conn = _sqlite3.connect("futoi.db")
+        df_yur_signals = pd.read_sql_query("""
+            SELECT bar_ts, signal_type 
+            FROM yur_limit_absorption 
+            WHERE symbol = ? AND bar_ts BETWEEN ? AND ?
+        """, _yur_conn, params=[symbol, start_date.strftime('%Y-%m-%d'), end_date.strftime('%Y-%m-%d 23:59:59')])
+        
+        df_candles_hl = pd.read_sql_query("""
+            SELECT begin, high, low 
+            FROM candles_cache 
+            WHERE symbol = ? AND begin BETWEEN ? AND ?
+        """, _yur_conn, params=[symbol, start_date.strftime('%Y-%m-%d'), end_date.strftime('%Y-%m-%d 23:59:59')])
+        
+        shapes = []
+        if not df_yur_signals.empty and not df_candles_hl.empty:
+            df_candles_hl['begin'] = pd.to_datetime(df_candles_hl['begin'])
+            df_yur_signals['bar_ts'] = pd.to_datetime(df_yur_signals['bar_ts'])
+            df_merged = df_yur_signals.merge(df_candles_hl, left_on='bar_ts', right_on='begin', how='inner')
+            for _, row in df_merged.iterrows():
+                color = '#00E676' if row['signal_type'] == 'YUR_LIMIT_BUY_ABSORPTION' else '#FF1744'
+                x0 = row['bar_ts'] - pd.Timedelta(minutes=2.5)
+                x1 = row['bar_ts'] + pd.Timedelta(minutes=2.5)
+                shapes.append(dict(
+                    type="rect", xref="x", yref="y",
+                    x0=x0, x1=x1, y0=row['low'], y1=row['high'],
+                    line=dict(color=color, width=2), fillcolor="rgba(0,0,0,0)", layer="above"
+                ))
+        fig.update_layout(shapes=shapes)
+        _yur_conn.close()
+        # ========== [END ADD] РАМКИ YUR_SIGNALS ==========
 
         fig.update_layout(
             height=(900 if _show_passive else 750) if is_mobile else (1150 if _show_passive else 1000), template="plotly_dark",
