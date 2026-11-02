@@ -923,38 +923,81 @@ else:
             
         fig.update_yaxes(title_text="ΔOI (контр.)", row=num_rows, col=1)
 
-        # ========== [ADD 2026-10-29] РАМКИ YUR_SIGNALS ==========
+        # ========== [MOD 2026-11-03] УНИКАЛЬНЫЕ СКОБКИ YUR_SIGNALS (эпизоды) ==========
         import sqlite3 as _sqlite3
         _yur_conn = _sqlite3.connect("futoi.db")
         df_yur_signals = pd.read_sql_query("""
-            SELECT bar_ts, signal_type 
-            FROM yur_limit_absorption 
+            SELECT bar_ts, signal_type
+            FROM yur_limit_absorption
             WHERE symbol = ? AND bar_ts BETWEEN ? AND ?
         """, _yur_conn, params=[symbol, start_date.strftime('%Y-%m-%d'), end_date.strftime('%Y-%m-%d 23:59:59')])
-        
+
         df_candles_hl = pd.read_sql_query("""
-            SELECT begin, high, low 
-            FROM candles_cache 
+            SELECT begin, high, low
+            FROM candles_cache
             WHERE symbol = ? AND begin BETWEEN ? AND ?
         """, _yur_conn, params=[symbol, start_date.strftime('%Y-%m-%d'), end_date.strftime('%Y-%m-%d 23:59:59')])
-        
+
         shapes = []
         if not df_yur_signals.empty and not df_candles_hl.empty:
             df_candles_hl['begin'] = pd.to_datetime(df_candles_hl['begin'])
             df_yur_signals['bar_ts'] = pd.to_datetime(df_yur_signals['bar_ts'])
             df_merged = df_yur_signals.merge(df_candles_hl, left_on='bar_ts', right_on='begin', how='inner')
-            for _, row in df_merged.iterrows():
-                color = '#00E676' if row['signal_type'] == 'YUR_LIMIT_BUY_ABSORPTION' else '#FF1744'
-                x0 = row['bar_ts'] - pd.Timedelta(minutes=2.5)
-                x1 = row['bar_ts'] + pd.Timedelta(minutes=2.5)
-                shapes.append(dict(
-                    type="rect", xref="x", yref="y",
-                    x0=x0, x1=x1, y0=row['low'], y1=row['high'],
-                    line=dict(color=color, width=2), fillcolor="rgba(0,0,0,0)", layer="above"
-                ))
+            df_merged = df_merged.sort_values(['signal_type', 'bar_ts']).reset_index(drop=True)
+
+            # Группировка эпизодов (<=10 минут)
+            GROUP_GAP_MIN = 10
+            price_range = float(df_candles_hl['high'].max()) - float(df_candles_hl['low'].min())
+            BRACKET_OFFSET = price_range * 0.02  # 2% от диапазона цен
+            BRACKET_HEIGHT = price_range * 0.008  # высота засечек
+
+            for sig_type, grp in df_merged.groupby('signal_type'):
+                grp = grp.sort_values('bar_ts').reset_index(drop=True)
+                episodes, current = [], [0]
+                for i in range(1, len(grp)):
+                    gap = (grp.loc[i, 'bar_ts'] - grp.loc[i - 1, 'bar_ts']).total_seconds() / 60.0
+                    if gap <= GROUP_GAP_MIN:
+                        current.append(i)
+                    else:
+                        episodes.append(current)
+                        current = [i]
+                episodes.append(current)
+
+                for ep in episodes:
+                    rows = grp.loc[ep]
+                    x0 = rows['bar_ts'].min()
+                    x1 = rows['bar_ts'].max()
+                    
+                    if sig_type == 'YUR_LIMIT_BUY_ABSORPTION':
+                        # BUY: скобка ПОД минимумом (уровень поддержки)
+                        color = '#00E676'
+                        y_bracket = rows['low'].min() - BRACKET_OFFSET
+                    else:
+                        # SELL: скобка НАД максимумом (уровень сопротивления)
+                        color = '#FF5252'
+                        y_bracket = rows['high'].max() + BRACKET_OFFSET
+
+                    # Горизонтальная линия скобки
+                    shapes.append(dict(
+                        type="line", xref="x", yref="y",
+                        x0=x0, x1=x1, y0=y_bracket, y1=y_bracket,
+                        line=dict(color=color, width=3)
+                    ))
+                    # Левая засечка
+                    shapes.append(dict(
+                        type="line", xref="x", yref="y",
+                        x0=x0, x1=x0, y0=y_bracket - BRACKET_HEIGHT, y1=y_bracket + BRACKET_HEIGHT,
+                        line=dict(color=color, width=3)
+                    ))
+                    # Правая засечка
+                    shapes.append(dict(
+                        type="line", xref="x", yref="y",
+                        x0=x1, x1=x1, y0=y_bracket - BRACKET_HEIGHT, y1=y_bracket + BRACKET_HEIGHT,
+                        line=dict(color=color, width=3)
+                    ))
         fig.update_layout(shapes=shapes)
         _yur_conn.close()
-        # ========== [END ADD] РАМКИ YUR_SIGNALS ==========
+        # ========== [END MOD] УНИКАЛЬНЫЕ СКОБКИ YUR_SIGNALS (эпизоды) ==========
 
         fig.update_layout(
             height=(900 if _show_passive else 750) if is_mobile else (1150 if _show_passive else 1000), template="plotly_dark",

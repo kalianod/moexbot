@@ -93,7 +93,7 @@ def process_symbol(conn, symbol: str, days: int = 14):
     # ==========================================
     short_signals = merged[
         (merged['delta_pos_short_raw'] < 0) &          # Шорты именно растут (становятся более отрицательными)
-        (merged['short_share_pct'] >= 35.0) &          # Доля роста шортов >= 35% от объема
+        (merged['short_share_pct'] >= 30.0) &          # Доля роста шортов >= 35% от объема
         (merged['vol'] >= median_vol)                  # Объем не ниже медианного
     ].copy()
     
