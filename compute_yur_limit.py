@@ -8,6 +8,8 @@ import sqlite3
 import pandas as pd
 from pathlib import Path
 from datetime import datetime
+import argparse
+import time
 
 BASE_DIR = Path(__file__).parent
 DB_PATH = BASE_DIR / 'futoi.db'
@@ -151,7 +153,8 @@ def process_symbol(conn, symbol: str, days: int = 14):
     conn.executemany(upsert_sql, data)
     return buy_count, short_count
 
-def main():
+def run_once():
+    """Выполняет один цикл расчета сигналов (без daemon-режима)."""
     conn = sqlite3.connect(DB_PATH)
     try:
         symbols = get_symbols(conn)
@@ -170,6 +173,28 @@ def main():
     finally:
         conn.commit()
         conn.close()
+
+def main():
+    parser = argparse.ArgumentParser(description="YUR signals calculator")
+    parser.add_argument(
+        '--daemon',
+        action='store_true',
+        help='Run in continuous daemon mode (recalculate every 60 seconds)'
+    )
+    args = parser.parse_args()
+    
+    if args.daemon:
+        # [NEW 2026-11-10] Daemon mode: бесконечный цикл с интервалом 60 сек
+        print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] 🚀 YUR Compute Daemon запущен (интервал 60 сек)")
+        while True:
+            try:
+                run_once()
+            except Exception as e:
+                print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] ❌ Ошибка в цикле: {e}")
+            time.sleep(60)
+    else:
+        # [LEGACY] Одиночный запуск (старое поведение сохраняется)
+        run_once()
 
 if __name__ == '__main__':
     main()
