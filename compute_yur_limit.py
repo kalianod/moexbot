@@ -14,6 +14,9 @@ import time
 BASE_DIR = Path(__file__).parent
 DB_PATH = BASE_DIR / 'futoi.db'
 
+# [NEW 2026-11-10] Символы, исключенные из расчета YUR-сигналов
+EXCLUDED_SYMBOLS = ['BRX6', 'BTX6']
+
 def get_symbols(conn):
     df = pd.read_sql_query("SELECT DISTINCT symbol FROM tradestats_data", conn)
     return df['symbol'].tolist()
@@ -158,7 +161,9 @@ def run_once():
     conn = sqlite3.connect(DB_PATH)
     try:
         symbols = get_symbols(conn)
-        print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] Анализ {len(symbols)} символов...")
+        # [NEW 2026-11-10] Исключаем BRX6 и BTX6 из расчета
+        symbols = [s for s in symbols if s not in EXCLUDED_SYMBOLS]
+        print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] Анализ {len(symbols)} символов (исключены: {EXCLUDED_SYMBOLS})...")
         
         total_buy, total_short = 0, 0
         for sym in symbols:
@@ -185,13 +190,13 @@ def main():
     
     if args.daemon:
         # [NEW 2026-11-10] Daemon mode: бесконечный цикл с интервалом 60 сек
-        print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] 🚀 YUR Compute Daemon запущен (интервал 60 сек)")
+        print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] 🚀 YUR Compute Daemon запущен (интервал 5 мин)")
         while True:
             try:
                 run_once()
             except Exception as e:
                 print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] ❌ Ошибка в цикле: {e}")
-            time.sleep(60)
+            time.sleep(300)  # [MOD 2026-11-10] Интервал изменен на 5 минут
     else:
         # [LEGACY] Одиночный запуск (старое поведение сохраняется)
         run_once()
