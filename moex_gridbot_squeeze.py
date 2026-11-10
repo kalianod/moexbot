@@ -481,13 +481,10 @@ class SqueezeBot:
                     time.sleep(5)
                     continue
 
+                # ИЗМЕНЕНИЕ: Обрабатываем последний бар с "льготным периодом" для сбора сигналов
                 bar = candles.iloc[-1]
                 
-                # ИЗМЕНЕНИЕ P1: Проверка завершенности бара и свежести данных (ТОЛЬКО в памяти)
-                # Бар считается закрытым, если текущее время >= времени начала бара + 5 минут + 20 секунд лага на запись в БД
                 bar_begin = pd.to_datetime(bar["begin"])
-                
-                # Безопасная конвертация: если время из БД без пояса, считаем его Московским и переводим в UTC для сравнения
                 if bar_begin.tzinfo is None:
                     bar_begin = bar_begin.tz_localize('Europe/Moscow').tz_convert('UTC')
                 
@@ -495,14 +492,13 @@ class SqueezeBot:
                 bar_end_time = bar_begin + pd.Timedelta(minutes=5, seconds=20)
                 
                 if now_utc < bar_end_time:
-                    log.info("⏳ Пропуск: Бар %s (MSK) еще формируется. Ждем закрытия + 20с на запись в БД.", bar["begin"])
+                    log.info("⏳ Пропуск: Бар %s (MSK) еще формируется. Ждем закрытия + 20с.", bar["begin"])
                     time.sleep(5)
                     continue
                 
-                # ИЗМЕНЕНИЕ P2: Проверка свежести данных (максимальный лаг 15 минут)
                 data_lag_minutes = (now_utc - bar_begin).total_seconds() / 60
                 if data_lag_minutes > 15:
-                    log.warning("⚠️ ПРЕДУПРЕЖДЕНИЕ: Данные устарели! Лаг составляет %.1f минут (> 15 мин). Пропуск цикла.", data_lag_minutes)
+                    log.warning("⚠️ Данные устарели! Лаг %.1f мин (> 15). Пропуск.", data_lag_minutes)
                     time.sleep(5)
                     continue
 
@@ -512,13 +508,21 @@ class SqueezeBot:
                 if self.current_date != row_date:
                     self.reset_daily_state(row_date)
 
-                # ИЗМЕНЕНИЕ P0: Проверка статуса ожидающих заявок перед обработкой новых баров
                 self.check_pending_orders()
 
                 if bar_key not in self.processed_bars:
                     self.process_exits_and_trailing(bar)
                     self.process_entries(bar, squeeze)
-                    self.processed_bars.add(bar_key)
+                    
+                    # ГЛАВНЫЙ ФИКС (Grace Period):
+                    # Если с закрытия бара прошло > 5 минут, значит сигнал ТОЧНО должен был записаться.
+                    # Только тогда помечаем бар как обработанный. Иначе проверяем его снова на следующем цикле.
+                    if data_lag_minutes > 5.0:
+                        self.processed_bars.add(bar_key)
+                        log.debug("✅ Бар %s окончательно обработан (прошло %.1f мин).", bar_key, data_lag_minutes)
+                    else:
+                        log.debug("⏳ Бар %s обработан предварительно (прошло %.1f мин). Ждем сигнал.", bar_key, data_lag_minutes)
+                    
                     self.save_state()
 
                 # Периодическое обновление информации о счете
