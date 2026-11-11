@@ -481,48 +481,46 @@ class SqueezeBot:
                     time.sleep(5)
                     continue
 
-                # ИЗМЕНЕНИЕ: Обрабатываем последний бар с "льготным периодом" для сбора сигналов
-                bar = candles.iloc[-1]
-                
-                bar_begin = pd.to_datetime(bar["begin"])
-                if bar_begin.tzinfo is None:
-                    bar_begin = bar_begin.tz_localize('Europe/Moscow').tz_convert('UTC')
-                
+                # ИЗМЕНЕНИЕ: Обрабатываем ВСЕ новые бары, а не только последний
                 now_utc = pd.Timestamp.now(tz='UTC')
-                bar_end_time = bar_begin + pd.Timedelta(minutes=5, seconds=20)
                 
-                if now_utc < bar_end_time:
-                    log.info("⏳ Пропуск: Бар %s (MSK) еще формируется. Ждем закрытия + 20с.", bar["begin"])
-                    time.sleep(5)
-                    continue
-                
-                data_lag_minutes = (now_utc - bar_begin).total_seconds() / 60
-                if data_lag_minutes > 15:
-                    log.warning("⚠️ Данные устарели! Лаг %.1f мин (> 15). Пропуск.", data_lag_minutes)
-                    time.sleep(5)
-                    continue
-
-                bar_key = str(bar["begin"])
-                row_date = str(bar["begin"].date())
-
-                if self.current_date != row_date:
-                    self.reset_daily_state(row_date)
-
+                # Pending orders — раз на цикл, не на каждый бар
                 self.check_pending_orders()
-
-                if bar_key not in self.processed_bars:
+                
+                processed_any = False
+                for _, bar in candles.iterrows():
+                    bar_key = str(bar["begin"])
+                    if bar_key in self.processed_bars:
+                        continue
+                    
+                    bar_begin = pd.to_datetime(bar["begin"])
+                    if bar_begin.tzinfo is None:
+                        bar_begin = bar_begin.tz_localize('Europe/Moscow').tz_convert('UTC')
+                    
+                    bar_end_time = bar_begin + pd.Timedelta(minutes=5, seconds=20)
+                    if now_utc < bar_end_time:
+                        break
+                    
+                    data_lag_minutes = (now_utc - bar_begin).total_seconds() / 60
+                    if data_lag_minutes > 15:
+                        self.processed_bars.add(bar_key)
+                        continue
+                    
+                    row_date = str(bar["begin"].date())
+                    if self.current_date != row_date:
+                        self.reset_daily_state(row_date)
+                    
                     self.process_exits_and_trailing(bar)
                     self.process_entries(bar, squeeze)
+                    processed_any = True
                     
-                    # ГЛАВНЫЙ ФИКС (Grace Period):
-                    # Если с закрытия бара прошло > 5 минут, значит сигнал ТОЧНО должен был записаться.
-                    # Только тогда помечаем бар как обработанный. Иначе проверяем его снова на следующем цикле.
-                    if data_lag_minutes > 5.0:
+                    if data_lag_minutes > 10.0:
                         self.processed_bars.add(bar_key)
                         log.debug("✅ Бар %s окончательно обработан (прошло %.1f мин).", bar_key, data_lag_minutes)
                     else:
-                        log.debug("⏳ Бар %s обработан предварительно (прошло %.1f мин). Ждем сигнал.", bar_key, data_lag_minutes)
-                    
+                        log.debug("⏳ Бар %s предварительно обработан (прошло %.1f мин). Ждем сигнал.", bar_key, data_lag_minutes)
+                
+                if processed_any:
                     self.save_state()
 
                 # Периодическое обновление информации о счете
