@@ -53,7 +53,7 @@ CONFIG = {
     "initial_sl_points": 100,
     "trailing_distance_points": 150,
 
-    "max_concurrent_positions": 1,
+    "max_concurrent_positions": 2,
     "max_entries_per_60_min": 2,
     "max_daily_loss_rub": 2000.0,  # Максимальный дневной убыток в рублях
     "max_daily_losses": 4,

@@ -1,0 +1,20 @@
+{
+  "run_id": "20261105T071141_348346Z",
+  "symbol": "SiZ6",
+  "start": "2026-09-18 00:00:00",
+  "end_exclusive": "2026-10-15 00:00:00",
+  "source_timezone": "UNCONFIRMED",
+  "tradestats_label": "bar_end",
+  "candle_label": "bar_start",
+  "tradestats_to_candle_shift_minutes": -5,
+  "futoi_policy": "exact_5m_same_session_no_rounding",
+  "duplicate_policy": "collapse_only_identical_payload_earliest_systime",
+  "signal_time_semantics": "UNCONFIRMED_BOTH_VARIANTS_SAVED",
+  "signal_availability": "UNCONFIRMED",
+  "source_database_modified": false,
+  "bars": 4707,
+  "price_ok_bars": 4578,
+  "volume_match_bars": 4573,
+  "strict_features_ok_bars": 3439,
+  "existing_events": 0
+}

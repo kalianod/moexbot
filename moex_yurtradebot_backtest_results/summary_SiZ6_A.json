@@ -1,0 +1,61 @@
+{
+  "symbol": "SiZ6",
+  "mode": "A",
+  "params": {
+    "start_hour": 10,
+    "end_hour": 19,
+    "point_cost": 1,
+    "commission": 15.0,
+    "slippage_points": 2,
+    "initial_sl_points": 100,
+    "trailing_distance_points": 150,
+    "max_concurrent_positions": 1,
+    "max_entries_per_60_min": 2,
+    "max_daily_loss_rub": 2000.0,
+    "max_daily_losses": 4,
+    "safe_mode": true
+  },
+  "signal_direction_map": {
+    "YUR_LIMIT_BUY_ABSORPTION": "LONG",
+    "YUR_SHORT_BUILD": "SHORT"
+  },
+  "reverse": false,
+  "n_signals_loaded": 213,
+  "n_candles_loaded": 9006,
+  "n_conflict_bars": 19,
+  "conflict_bars": [
+    "2026-10-16 18:00:00",
+    "2026-10-16 18:05:00",
+    "2026-10-16 18:25:00",
+    "2026-10-16 18:30:00",
+    "2026-10-16 18:35:00",
+    "2026-10-19 10:30:00",
+    "2026-10-19 10:35:00",
+    "2026-10-19 10:50:00",
+    "2026-10-19 12:30:00",
+    "2026-10-19 12:35:00",
+    "2026-10-19 13:45:00",
+    "2026-10-19 14:50:00",
+    "2026-10-19 14:55:00",
+    "2026-10-19 17:00:00",
+    "2026-10-23 11:10:00",
+    "2026-10-28 18:20:00",
+    "2026-11-06 14:00:00",
+    "2026-11-09 15:00:00",
+    "2026-11-10 15:55:00"
+  ],
+  "metrics": {
+    "trades": 70,
+    "wins": 24,
+    "losses": 46,
+    "winrate_pct": 34.29,
+    "pnl_rub": -1724.0,
+    "gross_profit_rub": 3307.0,
+    "gross_loss_rub": 5031.0,
+    "profit_factor": 0.657,
+    "max_drawdown_rub": -2277.0,
+    "avg_pnl_rub": -24.63,
+    "avg_win_rub": 137.79,
+    "avg_loss_rub": -109.37
+  }
+}

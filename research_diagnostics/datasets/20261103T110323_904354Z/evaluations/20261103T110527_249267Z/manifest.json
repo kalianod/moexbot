@@ -1,0 +1,22 @@
+{
+  "dataset": "/home/kalian/moexbot/research_diagnostics/datasets/20261103T110323_904354Z",
+  "run_id": "20261103T110527_249267Z",
+  "horizons_minutes": [
+    5,
+    15,
+    30,
+    60
+  ],
+  "barriers_points": [
+    50,
+    100
+  ],
+  "entry_delay_minutes": 10,
+  "costs_included": false,
+  "actual_signal_availability_confirmed": false,
+  "session_policy": "Require continuous 5-minute price bars; no exchange-session calendar applied.",
+  "barrier_time_resolution": "Bar open if crossed at open; otherwise within 5-minute bar.",
+  "baseline_comparison_done": false,
+  "episode_adjustment_done": false,
+  "production_modified": false
+}

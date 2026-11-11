@@ -1,0 +1,13 @@
+{
+  "dataset": "/home/kalian/moexbot/research_diagnostics/datasets/20261103T110323_904354Z",
+  "evaluation": "/home/kalian/moexbot/research_diagnostics/datasets/20261103T110323_904354Z/evaluations/20261103T110527_249267Z",
+  "horizon_minutes": 30,
+  "episode_gap_minutes": 10,
+  "episode_representative": "first_event",
+  "baseline": "same_time_of_day_other_dates",
+  "baseline_is_signal_free": false,
+  "baseline_matching_volatility": false,
+  "baseline_is_out_of_sample": false,
+  "costs_included": false,
+  "production_modified": false
+}

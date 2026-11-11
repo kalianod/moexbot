@@ -1,0 +1,21 @@
+{
+  "dataset": "research_diagnostics/datasets/20261105T071141_348346Z",
+  "previous_run": null,
+  "openings": [
+    "07:00",
+    "10:00"
+  ],
+  "session_end": "18:45",
+  "first_bar_body_min": 0.6,
+  "first_bar_close_location_min": 0.8,
+  "A": "strict_internal_pause_2_then_confirmation_3",
+  "B": "first_close_breakout_with_midpoint_hold_next_5_bars",
+  "C": "opening_range_15min_breakout_next_6_bars",
+  "new_setup_entry_delay_after_confirmation_minutes": 5,
+  "thursday_is_confirmed_expiry_calendar": false,
+  "costs_included": false,
+  "independent_test": false,
+  "parameter_optimization": false,
+  "production_modified": false,
+  "timezone": "same_as_source_dataset_unconfirmed"
+}

@@ -1,0 +1,53 @@
+[
+  {
+    "symbol": "SiZ6",
+    "n_signals": 219,
+    "n_conflicts": 0,
+    "trades": 136,
+    "wins": 57,
+    "losses": 79,
+    "winrate_pct": 41.91,
+    "pnl_rub": -401.0,
+    "gross_profit_rub": 8422.0,
+    "gross_loss_rub": 8823.0,
+    "profit_factor": 0.955,
+    "max_drawdown_rub": -1996.0,
+    "avg_pnl_rub": -2.95,
+    "avg_win_rub": 147.75,
+    "avg_loss_rub": -111.68
+  },
+  {
+    "symbol": "SiU6",
+    "n_signals": 274,
+    "n_conflicts": 0,
+    "trades": 178,
+    "wins": 59,
+    "losses": 119,
+    "winrate_pct": 33.15,
+    "pnl_rub": -5738.0,
+    "gross_profit_rub": 7590.0,
+    "gross_loss_rub": 13328.0,
+    "profit_factor": 0.569,
+    "max_drawdown_rub": -6084.0,
+    "avg_pnl_rub": -32.24,
+    "avg_win_rub": 128.64,
+    "avg_loss_rub": -112.0
+  },
+  {
+    "symbol": "MXZ6",
+    "n_signals": 13,
+    "n_conflicts": 0,
+    "trades": 13,
+    "wins": 4,
+    "losses": 9,
+    "winrate_pct": 30.77,
+    "pnl_rub": -2495.0,
+    "gross_profit_rub": 965.0,
+    "gross_loss_rub": 3460.0,
+    "profit_factor": 0.279,
+    "max_drawdown_rub": -2540.0,
+    "avg_pnl_rub": -191.92,
+    "avg_win_rub": 241.25,
+    "avg_loss_rub": -384.44
+  }
+]

@@ -1,0 +1,21 @@
+{
+  "run_id": "20261103T105846_017638Z",
+  "stage": "source_and_time_audit",
+  "db_path": "/home/kalian/moexbot/futoi.db",
+  "symbol": "SiZ6",
+  "start": "2026-10-15",
+  "end": "2026-10-30",
+  "source_timezone": "UNCONFIRMED",
+  "pandas_version": "2.3.3",
+  "sqlite_version": "3.45.1",
+  "database_modified": false,
+  "snapshot_mode": "sqlite_read_transaction",
+  "futoi_exact_5m_rows": 5188,
+  "futoi_nonstandard_rows": 84,
+  "signal_availability_candidate_columns": [
+    "updated_at"
+  ],
+  "signal_availability_confirmed": false,
+  "finished_at_utc": "2026-11-03T10:58:47.188152+00:00",
+  "alignment_selected_automatically": false
+}

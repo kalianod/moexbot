@@ -1,0 +1,29 @@
+{
+  "dataset": "research_diagnostics/datasets/20261103T110323_904354Z",
+  "session_start": "07:00",
+  "session_end": "18:45",
+  "horizons": [
+    15,
+    30,
+    60
+  ],
+  "body_min": 0.6,
+  "close_location_min": 0.8,
+  "range_multiplier": 1.5,
+  "pause_bars": 2,
+  "confirm_bars": 3,
+  "production_modified": false,
+  "costs_included": false,
+  "baseline_comparison_done": false,
+  "out_of_sample": false,
+  "actual_signal_availability_confirmed": false,
+  "session_timezone": "Same naive clock as source dataset; must be confirmed",
+  "new_setup_entry": "decision_time_plus_5min_open",
+  "existing_signal_entry": "signal_time_plus_10min_open",
+  "opening_volume_filter": false,
+  "counters": {
+    "SiZ6": {
+      "intraday_shape_candidates": 107
+    }
+  }
+}
