@@ -1059,10 +1059,16 @@ class FinalIndexBot:
     
     def check_critical_movement(self, index: str, current_price: float, prev_price: float = None) -> Tuple[bool, str]:
         """Проверка критического движения цены (>2% с прошлого запуска)"""
-        if prev_price is None or prev_price == 0:
+        # [FIX 2026-11-15] Явное приведение к float для защиты от строк из БД/JSON
+        try:
+            prev_price_float = float(prev_price) if prev_price is not None else None
+        except (ValueError, TypeError):
+            prev_price_float = None
+            
+        if prev_price_float is None or prev_price_float == 0:
             return False, ""
         
-        change_percent = abs((current_price - prev_price) / prev_price)
+        change_percent = abs((float(current_price) - prev_price_float) / prev_price_float)
         change_abs = abs(current_price - prev_price)
         
         if change_percent > 0.02:
@@ -1254,7 +1260,7 @@ class FinalIndexBot:
                         self.states[index]['position'] = 'hedge_closed'
                     
                     self.states[index]['current_signal'] = signal
-                    self.states[index]['last_price'] = current_price
+                    self.states[index]['last_price'] = float(current_price)  # [FIX] Гарантия типа float
                     self.states[index]['last_update'] = datetime.now()
                 else:
                     logger.warning(f"⚠️ {index}: данные не получены")

@@ -150,7 +150,13 @@ if index_cards:
     for i, card in enumerate(index_cards):
         with cols[i]:
             st.markdown(f"**{card['emoji']} {card['name']}**")
-            st.metric(label="Цена", value=f"{card['price']:.2f}")
+            # [FIX 2026-11-15] Защита от строковых значений цены в БД
+            try:
+                price_val = float(card['price'])
+                price_display = f"{price_val:.2f}"
+            except (ValueError, TypeError):
+                price_display = str(card['price']) if card['price'] else "N/A"
+            st.metric(label="Цена", value=price_display)
             st.markdown(f"**Статус:** {card['display_status']}")
             st.caption(f"🕒 {card['last_update']}")
     
