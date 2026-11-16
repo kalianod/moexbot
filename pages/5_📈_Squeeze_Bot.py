@@ -5,6 +5,7 @@ import os
 from datetime import datetime
 import subprocess
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 
 st.set_page_config(page_title="Squeeze Bot Monitor", page_icon="📈", layout="wide")
 
@@ -217,7 +218,7 @@ if os.path.exists(TRADES_FILE) and os.path.getsize(TRADES_FILE) > 0:
                 df_trades['running_max'] = df_trades['equity'].cummax()
                 df_trades['drawdown'] = df_trades['equity'] - df_trades['running_max']
                 
-                fig = go.Figure()
+                fig = make_subplots(rows=1, cols=1)
                 fig.add_trace(go.Scatter(
                     x=df_trades['exit_time'], y=df_trades['equity'],
                     mode='lines', name='Эквити',

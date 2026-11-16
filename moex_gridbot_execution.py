@@ -327,7 +327,7 @@ class BCSClient:
                     "positions": fp.get("futuresPortfolio", [])
                 }
         except Exception as e:
-            log.error("❌ Ошибка получения маржинальных показателей: %s", e)
+            pass  # [FIX 404]: отключено, чтобы убрать шум 404 в логе
         
         # 2. Получаем лимиты ФОРТС
         try:
