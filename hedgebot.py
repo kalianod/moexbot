@@ -738,6 +738,15 @@ class FinalIndexBot:
             for index in self.indexes:
                 if index in sqlite_states:
                     self.states[index].update(sqlite_states[index])
+                    # [FIX 2026-11-16] Нормализация last_price при загрузке:
+                    # в БД могли остаться строки ('10385') -> приводим к float.
+                    # Это лечит существующие данные без перезаписи БД.
+                    _lp = self.states[index].get('last_price')
+                    if _lp is not None:
+                        try:
+                            self.states[index]['last_price'] = float(_lp)
+                        except (ValueError, TypeError):
+                            self.states[index]['last_price'] = None
                     for time_key in ['last_update', 'last_signal_time']:
                         val = self.states[index].get(time_key)
                         if val and isinstance(val, str):
@@ -1068,11 +1077,21 @@ class FinalIndexBot:
         if prev_price_float is None or prev_price_float == 0:
             return False, ""
         
-        change_percent = abs((float(current_price) - prev_price_float) / prev_price_float)
-        change_abs = abs(current_price - prev_price)
+        # [FIX 2026-11-16] Приводим current_price тоже и используем ОБА float
+        # во всех операциях. Баг: change_abs/direction брали сырой prev_price (str),
+        # numpy.float64 - str -> ufunc 'subtract' dtype('<U5').
+        try:
+            current_price_float = float(current_price) if current_price is not None else None
+        except (ValueError, TypeError):
+            current_price_float = None
+        if current_price_float is None:
+            return False, ""
+
+        change_percent = abs((current_price_float - prev_price_float) / prev_price_float)
+        change_abs = abs(current_price_float - prev_price_float)
         
         if change_percent > 0.02:
-            direction = "рост" if current_price > prev_price else "падение"
+            direction = "рост" if current_price_float > prev_price_float else "падение"
             return True, f"📈 Критическое движение {index}: {direction} на {change_percent*100:.1f}% ({change_abs:.2f})"
         
         return False, ""
@@ -1229,12 +1248,16 @@ class FinalIndexBot:
                     
                     prev_position = prev_states[index]['position']
                     
+                    # [FIX 2026-11-16] Защита от None/str типов в price и change
+                    safe_price = float(current_price) if current_price is not None else 0.0
+                    safe_change = float(price_change) if price_change is not None else 0.0
+                    
                     signals_data.append({
                         'index': index,
                         'name': INDEX_CONFIG.get(index, {}).get('name', index),
-                        'price': current_price,
+                        'price': safe_price,
                         'signal': signal,
-                        'change': price_change,
+                        'change': safe_change,
                         'action': action,
                         'prev_position': prev_position
                     })
