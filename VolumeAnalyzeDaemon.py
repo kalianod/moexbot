@@ -26,7 +26,8 @@ def run_pipeline(tag):
     # Порядок: Collector (свечи+FUTOI) -> Compute (объёмы) -> FutoiCompute (Net YUR).
     for script in ('VolumeAnalyzeCollector.py',
                    'VolumeAnalyzeCompute.py',
-                   'VolumeAnalyzeFutoiCompute.py'):
+                   'VolumeAnalyzeFutoiCompute.py',
+                   'VolumeAnalyzeOtcPipeline.py'):  # [UPDATE v7] OTC по сигналу
         path = os.path.join(BASE, script)
         log(f"{tag} -> {script}")
         rc = subprocess.call([PY, path])

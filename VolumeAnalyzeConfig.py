@@ -35,3 +35,7 @@ LOG_DIR = os.path.join(BASE_DIR, 'logs')
 # Для каждого дня считается СВОЁ скользящее среднее за WINDOW_SESSIONS сессий.
 # Нужно истории: WINDOW_SESSIONS + STREAK_MAX_DAYS - 1 = 79 сессий (в БД 87).
 STREAK_MAX_DAYS = 20
+
+# [UPDATE v5] Считать только БУДНИЕ сессии (пн-пт). Выходные MOEX дают ~6%
+# оборота и занижали avg_60d. Праздник 2026-11-04 оставлен сознательно (~1.4%).
+EXCLUDE_WEEKENDS = True

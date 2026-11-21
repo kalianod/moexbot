@@ -28,11 +28,15 @@ def load_signals():
         "s.tradedate, s.sessions, s.sum_60d_rub, s.avg_60d_rub, "
         "s.last_day_rub, s.ratio, s.is_signal, "
         "s.consecutive_high_volume_days, s.last_day_change_pct, "
-        "s.avg_60d_abs_change_pct, fs.net_yur_pct "
+        "s.avg_60d_abs_change_pct, fs.net_yur_pct, "
+        "otc.otc_bars, otc.otc_strict_bars, otc.otc_volume, otc.otc_delta_oi, "
+        "otc.otc_open_bars, otc.otc_close_bars, otc.status AS otc_status "
         "FROM volume_analyze_signals s "
         "LEFT JOIN volume_analyze_names n ON n.secid = s.secid "
         "LEFT JOIN volume_analyze_futoi_signals fs "
         "       ON fs.secid = s.secid AND fs.tradedate = s.tradedate "
+        "LEFT JOIN volume_analyze_otc_signals otc "
+        "       ON otc.secid = s.secid AND otc.tradedate = s.tradedate "
         "ORDER BY s.is_signal DESC, s.ratio DESC",
         con)
     con.close()
@@ -91,11 +95,27 @@ else:
                 return '—'
             return f'{v:+.1f}%'
         table['net_yur_display'] = table.apply(_fmt_net_yur, axis=1)
+        # [UPDATE v5] OTC-подозрение по фьючерсу за 10 сессий
+        def _fmt_otc(row):
+            st = row.get('otc_status')
+            if pd.isna(st) or st == 'no_futures':
+                return '\u2014'
+            if st == 'no_futoi':
+                return 'нет FUTOI'
+            b = row.get('otc_bars')
+            if pd.isna(b) or int(b) == 0:
+                return '0'
+            doi = int(row.get('otc_delta_oi') or 0)
+            op = int(row.get('otc_open_bars') or 0)
+            cl = int(row.get('otc_close_bars') or 0)
+            d = 'откр' if op > cl else ('закр' if cl > op else 'смеш')
+            return f'{int(b)} / {doi} {d}'
+        table['otc_display'] = table.apply(_fmt_otc, axis=1)
         table = table[['secid','name','tradedate','avg_60d_str','last_day_str',
-                       'ratio_x','signal_icon','price_change_display','net_yur_display']]
+                       'ratio_x','signal_icon','price_change_display','net_yur_display','otc_display']]
         table.columns = ['Тикер','Название','Сессия','Среднее 60д, млн ₽',
                          f'Оборот {last}, млн ₽','Рост к среднему','Сигнал',
-                         'Динамика цены','Net YUR % (фьюч.)']
+                         'Динамика цены','Net YUR % (фьюч.)','OTC 10д']
 
         # [UPDATE v4] Метрики по тикеру для подсветки (в table остались только строки-надписи)
         metrics = {}

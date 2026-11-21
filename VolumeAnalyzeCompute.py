@@ -17,8 +17,11 @@
 
 import os, sys, sqlite3, datetime as dt
 from VolumeAnalyzeConfig import (
-    DB_PATH, WINDOW_SESSIONS, MIN_SUM_RUB, SIGNAL_MULT,
+    DB_PATH, WINDOW_SESSIONS, MIN_SUM_RUB, SIGNAL_MULT, EXCLUDE_WEEKENDS,
 )
+
+# [UPDATE v5] только будние сессии; праздник 2026-11-04 оставлен сознательно
+_WD_FILTER = " AND strftime('%w',tradedate) NOT IN ('0','6')" if EXCLUDE_WEEKENDS else ""
 
 # [UPDATE v4] глубина серии: нужно 60+20-1=79 сессий истории (в БД 87)
 STREAK_MAX_DAYS = 20
@@ -106,7 +109,7 @@ def main():
     init_schema(con)
 
     dates = [r[0] for r in con.execute(
-        "SELECT DISTINCT tradedate FROM volume_analyze_daily "
+        "SELECT DISTINCT tradedate FROM volume_analyze_daily WHERE 1=1" + _WD_FILTER + " "
         "ORDER BY tradedate DESC LIMIT ?", (WINDOW_SESSIONS,)
     ).fetchall()]
     if len(dates) < WINDOW_SESSIONS:
@@ -118,7 +121,7 @@ def main():
 
     # [UPDATE v4] удлинённый список дат для скользящего среднего серии
     streak_dates = [r[0] for r in con.execute(
-        "SELECT DISTINCT tradedate FROM volume_analyze_daily "
+        "SELECT DISTINCT tradedate FROM volume_analyze_daily WHERE 1=1" + _WD_FILTER + " "
         "ORDER BY tradedate DESC LIMIT ?", (WINDOW_SESSIONS + STREAK_MAX_DAYS - 1,)
     ).fetchall()]
 
