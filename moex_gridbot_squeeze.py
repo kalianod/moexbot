@@ -91,6 +91,7 @@ class SqueezeBot:
         self.stop_trading_today = False
         self.current_date = None
         self.processed_bars = set()  # чтобы не обрабатывать один бар дважды
+        self.entry_bars = set()  # P0-FIX: бары, на которых вход уже был
         
         # Инициализация клиента БКС
         try:
@@ -114,8 +115,13 @@ class SqueezeBot:
                 self.stop_trading_today = s.get("stop_trading_today", False)
                 self.current_date = s.get("current_date", None)
                 self.processed_bars = set(s.get("processed_bars", []))
+                self.entry_bars = set(s.get("entry_bars", []))
                 self.open_positions = s.get("open_positions", [])
                 self.pending_orders = s.get("pending_orders", {})
+                # P0-FIX: помечаем бары уже открытых позиций, чтобы не войти повторно после рестарта
+                for _p in self.open_positions:
+                    if _p.get("entry_time"):
+                        self.entry_bars.add(str(_p["entry_time"]))
                 log.info("Состояние загружено: losses=%s, stop=%s", self.daily_losses, self.stop_trading_today)
             except Exception as e:
                 log.warning("Не удалось загрузить состояние: %s", e)
@@ -128,6 +134,7 @@ class SqueezeBot:
             "stop_trading_today": self.stop_trading_today,
             "current_date": self.current_date,
             "processed_bars": list(self.processed_bars),
+            "entry_bars": list(self.entry_bars),
             "open_positions": self.open_positions,
             "pending_orders": self.pending_orders,
         }
@@ -142,6 +149,7 @@ class SqueezeBot:
         self.entry_history_ts = []
         self.stop_trading_today = False
         self.processed_bars = set()
+        self.entry_bars = set()
         log.info("--- Новый день: %s. Лимиты сброшены. ---", new_date)
 
     # ---------- данные ----------
@@ -243,6 +251,11 @@ class SqueezeBot:
         is_eod = (bar["begin"].hour >= (self.cfg["end_hour"] - 1)) and (bar["begin"].minute >= 55)
 
         for pos in self.open_positions:
+            # P0-FIX: предотвращаем повторное логирование одной и той же позиции
+            if pos.get("_logged"):
+                still_open.append(pos)
+                continue
+                
             exited, pnl, reason, exit_price = False, 0.0, "", 0.0
 
             if self.stop_trading_today or is_eod:
@@ -273,10 +286,16 @@ class SqueezeBot:
                     still_open.append(pos) # Не удаляем из списка открытых!
                     continue # Переходим к следующей позиции
                 
+                # P0-FIX: помечаем позицию как залогированную ДО записи в CSV
+                pos["_logged"] = True
+                
+                # P0-FIX: помечаем позицию как обработанную ДО логирования, чтобы избежать дублей при повторной обработке бара
+                pos["_logged"] = True
+                
                 # Затем логируем и считаем убытки ТОЛЬКО если pnl < 0
                 log.warning("CLOSE | %s | in=%.1f out=%.1f | PnL=%+.0f | %s",
                             pos["type"], pos["entry_price"], exit_price, pnl, reason)
-                self.log_trade(pos, exit_price, pnl, reason)
+                self.log_trade(pos, exit_price, pnl, reason, bar["begin"])
                 
                 if pnl < 0:
                     self.daily_losses += 1
@@ -317,6 +336,19 @@ class SqueezeBot:
             return
             
         # Проверка временного окна (P0.5)
+        # P0-FIX: один вход на бар (бар может обрабатываться повторно в grace-периоде)
+        _entry_bar_key = str(bar["begin"])
+        if _entry_bar_key in self.entry_bars:
+            log.debug("⏳ Пропуск входа: бар %s уже использован для входа.", _entry_bar_key)
+            return
+
+        # P0-FIX: запрет входа в зоне EOD-закрытия
+        _bar_min = bar["begin"].hour * 60 + bar["begin"].minute
+        _eod_min = (self.cfg["end_hour"] - 1) * 60 + 55
+        if _bar_min >= _eod_min:
+            log.info("⏳ Пропуск входа: бар %s в зоне EOD-закрытия.", _entry_bar_key)
+            return
+
         current_hour = bar["begin"].hour
         if not (self.cfg["start_hour"] <= current_hour < self.cfg["end_hour"]):
             log.info("⏳ Пропуск входа: Сигнал вне торгового окна (%s:00 - %s:00). Текущий час: %s", 
@@ -362,6 +394,7 @@ class SqueezeBot:
             self.pending_orders[client_order_id] = pos
         
         self.entry_history_ts.append(now_ts)
+        self.entry_bars.add(str(bar["begin"]))  # P0-FIX: бар использован
         
         # 🔒 ЛОГИКА ОТПРАВКИ ЗАЯВКИ ЧЕРЕЗ API
         if self.cfg.get("safe_mode", True):
@@ -385,10 +418,10 @@ class SqueezeBot:
                  direction, entry_price, pos["current_sl"], len(self.open_positions))
 
     # ---------- лог сделок ----------
-    def log_trade(self, pos, exit_price, pnl, reason):
+    def log_trade(self, pos, exit_price, pnl, reason, exit_bar_time):
         row = {
             "entry_time": pos["entry_time"],
-            "exit_time": datetime.now(),
+            "exit_time": exit_bar_time,  # P0-FIX: время бара выхода для согласованности часовых поясов
             "type": pos["type"],
             "entry_price": pos["entry_price"],
             "exit_price": exit_price,
