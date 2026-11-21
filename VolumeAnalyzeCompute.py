@@ -8,11 +8,20 @@
 #   - is_signal = 1, если ratio >= 1.7 И sum_60d > 60 млн руб.
 #   - бумаги с <60 сессиями в окне - исключаются из сигналов (по требованию)
 # Идемпотентно: INSERT OR REPLACE по (secid, tradedate) в volume_analyze_signals.
+#
+# [UPDATE v4] ДОПОЛНЕНИЯ (исходная логика выше не изменена):
+#   consecutive_high_volume_days - серия дней ratio>=1.7, у каждого дня
+#                                  СВОЁ скользящее среднее за 60 сессий
+#   last_day_change_pct          - (close-open)/open*100 строго за last_date
+#   avg_60d_abs_change_pct       - средний РАЗМЕР движения за 60 сессий
 
 import os, sys, sqlite3, datetime as dt
 from VolumeAnalyzeConfig import (
     DB_PATH, WINDOW_SESSIONS, MIN_SUM_RUB, SIGNAL_MULT,
 )
+
+# [UPDATE v4] глубина серии: нужно 60+20-1=79 сессий истории (в БД 87)
+STREAK_MAX_DAYS = 20
 
 
 def init_schema(con):
@@ -30,7 +39,66 @@ def init_schema(con):
             PRIMARY KEY (secid, tradedate)
         )
     """)
+    # [UPDATE v4] только ДОБАВЛЕНИЕ колонок; существующие не меняются
+    for col, typ in (('consecutive_high_volume_days', 'INTEGER'),
+                     ('last_day_change_pct', 'REAL'),
+                     ('avg_60d_abs_change_pct', 'REAL')):
+        try:
+            con.execute(f"ALTER TABLE volume_analyze_signals ADD COLUMN {col} {typ}")
+        except sqlite3.OperationalError:
+            pass   # колонка уже существует
     con.commit()
+
+
+def compute_streak_days(con, secid, streak_dates):
+    """[UPDATE v4] Серия дней подряд с ratio >= SIGNAL_MULT.
+    Для каждого дня берётся СВОЁ среднее за WINDOW_SESSIONS сессий,
+    заканчивающееся этим днём (скользящее окно, не фиксированная база).
+    """
+    if len(streak_dates) < WINDOW_SESSIONS:
+        return 0
+    ph = ",".join("?" * len(streak_dates))
+    vals = dict(con.execute(
+        f"SELECT tradedate, value_rub FROM volume_analyze_daily "
+        f"WHERE secid=? AND tradedate IN ({ph})", (secid, *streak_dates)
+    ).fetchall())
+    streak = 0
+    limit = min(STREAK_MAX_DAYS, len(streak_dates) - WINDOW_SESSIONS + 1)
+    for i in range(limit):
+        win = streak_dates[i:i + WINDOW_SESSIONS]
+        if any(vals.get(d) is None for d in win):
+            break
+        avg_i = sum(vals[d] for d in win) / WINDOW_SESSIONS
+        if avg_i <= 0:
+            break
+        if (vals[streak_dates[i]] / avg_i) >= SIGNAL_MULT:
+            streak += 1
+        else:
+            break
+    return streak
+
+
+def compute_price_metrics(con, secid, dates, last_date):
+    """[UPDATE v4] Движение свечи последней сессии и средний РАЗМЕР движения.
+    Возвращает (last_day_change_pct, avg_60d_abs_change_pct).
+    День берётся ЯВНЫМ сравнением d == last_date (не первая строка выборки).
+    """
+    ph = ",".join("?" * len(dates))
+    rows = con.execute(
+        f"SELECT tradedate, open, close FROM volume_analyze_daily "
+        f"WHERE secid=? AND tradedate IN ({ph})", (secid, *dates)
+    ).fetchall()
+    last_chg = 0.0
+    abs_list = []
+    for d, o, c in rows:
+        if o is None or c is None or o <= 0:
+            continue
+        chg = (c - o) / o * 100.0
+        abs_list.append(abs(chg))
+        if d == last_date:
+            last_chg = chg
+    avg_abs = (sum(abs_list) / len(abs_list)) if abs_list else 0.0
+    return last_chg, avg_abs
 
 
 def main():
@@ -47,6 +115,12 @@ def main():
 
     last_date = dates[0]
     placeholders = ",".join("?" * len(dates))
+
+    # [UPDATE v4] удлинённый список дат для скользящего среднего серии
+    streak_dates = [r[0] for r in con.execute(
+        "SELECT DISTINCT tradedate FROM volume_analyze_daily "
+        "ORDER BY tradedate DESC LIMIT ?", (WINDOW_SESSIONS + STREAK_MAX_DAYS - 1,)
+    ).fetchall()]
 
     secids = [r[0] for r in con.execute(
         "SELECT DISTINCT secid FROM volume_analyze_daily"
@@ -74,13 +148,20 @@ def main():
         # Смысл: сигнал только для ликвидных бумаг (средний дневной оборот > 60 млн ₽).
         is_signal = 1 if (ratio >= SIGNAL_MULT and avg > MIN_SUM_RUB) else 0
         n_signals += is_signal
+
+        # [UPDATE v4] три новые метрики; исходный расчёт выше не изменён
+        streak = compute_streak_days(con, secid, streak_dates)
+        last_chg, avg_abs = compute_price_metrics(con, secid, dates, last_date)
+
         con.execute(
             "INSERT OR REPLACE INTO volume_analyze_signals "
-            "(secid,tradedate,sessions,sum_60d_rub,avg_60d_rub,last_day_rub,ratio,is_signal) "
-            "VALUES (?,?,?,?,?,?,?,?)",
-            (secid, last_date, len(rows), sum_rub, avg, last_day, ratio, is_signal)
+            "(secid,tradedate,sessions,sum_60d_rub,avg_60d_rub,last_day_rub,ratio,is_signal,"
+            "consecutive_high_volume_days,last_day_change_pct,avg_60d_abs_change_pct) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (secid, last_date, len(rows), sum_rub, avg, last_day, ratio, is_signal,
+             streak, last_chg, avg_abs)
         )
-    con.commit()
+        con.commit()
 
     print(f"[OK] last_date={last_date} sessions_in_window={len(dates)}")
     print(f"[OK] secids_total={n_total} secids_with_60sessions={n_with_60} signals={n_signals}")

@@ -30,3 +30,8 @@ API_RETRIES = 3
 API_RETRY_SLEEP = 2.0
 
 LOG_DIR = os.path.join(BASE_DIR, 'logs')
+
+# [UPDATE 2026-11-21 v4] Глубина подсчёта серии дней с высоким объёмом.
+# Для каждого дня считается СВОЁ скользящее среднее за WINDOW_SESSIONS сессий.
+# Нужно истории: WINDOW_SESSIONS + STREAK_MAX_DAYS - 1 = 79 сессий (в БД 87).
+STREAK_MAX_DAYS = 20
