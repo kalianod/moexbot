@@ -152,6 +152,53 @@ else:
         styled = table.style.apply(highlight_signal, axis=1)
         st.dataframe(styled, use_container_width=True, hide_index=True)
 
+        # [UPDATE v8] Движения в сигналах: новые / ушли / переходы подсветки
+        # Чистое чтение, сравнение последней даты с предпоследней в volume_analyze_signals.
+        with st.container():
+            con2 = sqlite3.connect(DB)
+            _dates = pd.read_sql_query(
+                "SELECT DISTINCT tradedate FROM volume_analyze_signals "
+                "ORDER BY tradedate DESC LIMIT 2", con2)
+            if len(_dates) >= 2:
+                last_d, prev_d = _dates.iloc[0]['tradedate'], _dates.iloc[1]['tradedate']
+                last_sig = set(pd.read_sql_query(
+                    f"SELECT secid, ratio, COALESCE(consecutive_high_volume_days, 0) AS streak "
+                    f"FROM volume_analyze_signals WHERE tradedate=? AND is_signal=1",
+                    con2, params=(last_d,)).itertuples(index=False))
+                prev_sig = set(pd.read_sql_query(
+                    f"SELECT secid, ratio, COALESCE(consecutive_high_volume_days, 0) AS streak "
+                    f"FROM volume_analyze_signals WHERE tradedate=? AND is_signal=1",
+                    con2, params=(prev_d,)).itertuples(index=False))
+                new = last_sig - {(r[0], r[1], r[2]) for r in prev_sig}
+                new_secids = {r[0] for r in new}
+                gone_secids = {r[0] for r in prev_sig} - {r[0] for r in last_sig}
+                new_hl = {r[0] for r in last_sig if r[2] >= 2} - {r[0] for r in prev_sig if r[2] >= 2}
+                gone_hl = {r[0] for r in prev_sig if r[2] >= 2} - {r[0] for r in last_sig if r[2] >= 2}
+                parts = []
+                if new_secids:
+                    parts.append(f"🆕 Новые сигналы ({len(new_secids)}): "
+                                 + ", ".join(sorted(new_secids)))
+                if gone_secids:
+                    parts.append(f"🔻 Ушли ({len(gone_secids)}): "
+                                 + ", ".join(sorted(gone_secids)))
+                if new_hl:
+                    parts.append(f"🟢 В подсветку ({len(new_hl)}): "
+                                 + ", ".join(sorted(new_hl)))
+                if gone_hl:
+                    parts.append(f"🔴 Из подсветки ({len(gone_hl)}): "
+                                 + ", ".join(sorted(gone_hl)))
+                if parts:
+                    st.markdown("#### 📡 Движения в сигналах")
+                    st.caption(f"{prev_d} → {last_d}")
+                    for p_ in parts:
+                        st.write(p_)
+                else:
+                    st.caption(f"📡 Сигналы без изменений ({prev_d} → {last_d})")
+            else:
+                st.caption("📡 Недостаточно дат для сравнения")
+            con2.close()
+
+
         st.caption('Сигнал 🔥 = оборот последней сессии ≥ 1.7 × среднего за 60 сессий, '
                    'при среднем обороте за 60 сессий > 60 млн ₽. '
                    'Зелёная строка — высокий объём держится 2+ дня подряд. '

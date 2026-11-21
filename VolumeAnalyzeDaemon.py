@@ -27,7 +27,8 @@ def run_pipeline(tag):
     for script in ('VolumeAnalyzeCollector.py',
                    'VolumeAnalyzeCompute.py',
                    'VolumeAnalyzeFutoiCompute.py',
-                   'VolumeAnalyzeOtcPipeline.py'):  # [UPDATE v7] OTC по сигналу
+                   'VolumeAnalyzeOtcPipeline.py',
+                   'VolumeAnalyzeNotifier.py'):  # [UPDATE v8] рассылка важных сигналов
         path = os.path.join(BASE, script)
         log(f"{tag} -> {script}")
         rc = subprocess.call([PY, path])
