@@ -137,7 +137,7 @@ def main():
 
     # [UPDATE v4] удлинённый список дат для скользящего среднего серии
     streak_dates = [r[0] for r in con.execute(
-        "SELECT DISTINCT tradedate FROM volume_analyze_daily WHERE 1=1" + _WD_FILTER + " "
+        "SELECT DISTINCT tradedate FROM volume_analyze_daily WHERE 1=1" + ("" if VOLUME_BASELINE_ALL_BARS else _WD_FILTER) + " "
         "ORDER BY tradedate DESC LIMIT ?", (WINDOW_SESSIONS + STREAK_MAX_DAYS - 1,)
     ).fetchall()]
 
@@ -198,7 +198,7 @@ def main():
     print(f"[OK] last_date={last_date} sessions_in_window={len(dates)}")
     print(f"[OK] secids_total={n_total} secids_with_60sessions={n_with_60} signals={n_signals}")
 
-    print("\n[TOP RATIO - маркеры аномалии (пороги из Config), топ-10]")
+    print("\n[TOP RATIO - все бумаги с 60+ сессиями; FIRE = маркер по порогам Config, топ-10]")
     for row in con.execute(
         "SELECT secid, ratio, last_day_rub, avg_60d_rub, sum_60d_rub, is_signal "
         "FROM volume_analyze_signals WHERE tradedate=? "

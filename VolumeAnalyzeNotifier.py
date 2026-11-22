@@ -86,14 +86,14 @@ def gather(con):
 
 def build_email(last_d, prev_d, new_sig, otc):
     total = len(new_sig) + len(otc)
-    subj = f"VolumeAnalyze: {total} важных сигналов ({last_d})"
+    subj = f"VolumeAnalyze {last_d}: маркеров объёма {len(new_sig)}, OTC {len(otc)}"
     lines = [
         f"Дата: {last_d} (сравнение с {prev_d})",
-        f"Новых сигналов: {len(new_sig)}, OTC-событий: {len(otc)}",
+        f"Маркеров объёма: {len(new_sig)}, OTC-событий: {len(otc)}",
         "",
     ]
     if not new_sig.empty:
-        lines.append("=== НОВЫЕ СИГНАЛЫ ОБЪЁМА ===")
+        lines.append("=== НОВЫЕ МАРКЕРЫ ОБЪЁМА ===")
         for _, r in new_sig.iterrows():
             nm = f" ({r['shortname']})" if r.get('shortname') else ""
             stype = f" ({r['signal_type']})" if r.get('signal_type') else ""
