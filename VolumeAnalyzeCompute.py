@@ -17,6 +17,7 @@
 
 import os, sys, sqlite3, datetime as dt
 from VolumeAnalyzeConfig import (
+    RATIO_MIN, RATIO_MAX, PRICE_CHANGE_MIN_PCT, MIN_AVG_60D_RUB,
     DB_PATH, WINDOW_SESSIONS, MIN_SUM_RUB, SIGNAL_MULT, EXCLUDE_WEEKENDS,
 )
 
@@ -149,12 +150,20 @@ def main():
         # [UPDATE 2026-11-21] Фильтр по СРЕДНЕМУ обороту (avg), а не по сумме.
         # Раньше: sum_rub > MIN_SUM_RUB. Теперь: avg > MIN_SUM_RUB.
         # Смысл: сигнал только для ликвидных бумаг (средний дневной оборот > 60 млн ₽).
-        is_signal = 1 if (ratio >= SIGNAL_MULT and avg > MIN_SUM_RUB) else 0
+        # [UPDATE v9] Строгая фильтрация на основе бэктеста 2026
+        # [UPDATE v9] Считаем метрики цены ДО проверки is_signal
+        last_day_change_pct, avg_60d_abs_change_pct = compute_price_metrics(con, secid, dates, last_date)
+
+        is_signal = 1 if (
+            ratio >= RATIO_MIN and
+            ratio <= RATIO_MAX and
+            avg >= MIN_AVG_60D_RUB and
+            last_day_change_pct >= PRICE_CHANGE_MIN_PCT
+        ) else 0
         n_signals += is_signal
 
-        # [UPDATE v4] три новые метрики; исходный расчёт выше не изменён
+        # [UPDATE v4] серия дней; исходный расчёт выше не изменён
         streak = compute_streak_days(con, secid, streak_dates)
-        last_chg, avg_abs = compute_price_metrics(con, secid, dates, last_date)
 
         con.execute(
             "INSERT OR REPLACE INTO volume_analyze_signals "
@@ -162,7 +171,7 @@ def main():
             "consecutive_high_volume_days,last_day_change_pct,avg_60d_abs_change_pct) "
             "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (secid, last_date, len(rows), sum_rub, avg, last_day, ratio, is_signal,
-             streak, last_chg, avg_abs)
+             streak, last_day_change_pct, avg_60d_abs_change_pct)
         )
         con.commit()
 
