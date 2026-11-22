@@ -96,11 +96,11 @@ def build_email(last_d, prev_d, new_sig, otc):
         lines.append("=== НОВЫЕ СИГНАЛЫ ОБЪЁМА ===")
         for _, r in new_sig.iterrows():
             nm = f" ({r['shortname']})" if r.get('shortname') else ""
+            stype = f" ({r['signal_type']})" if r.get('signal_type') else ""
             lines.append(
-                stype = f" ({r['signal_type']})" if r.get('signal_type') else ""
-                lines.append(
-                    f"  {r['secid']}{nm}{stype}: ratio={r['ratio']:.2f} "
-                    f"streak={int(r['streak'])} move={r['move_pct']:.1f}%")
+                f"  {r['secid']}{nm}{stype}: ratio={r['ratio']:.2f} "
+                f"streak={int(r['streak'])} move={r['move_pct']:.1f}%"
+            )
         lines.append("")
     if not otc.empty:
         lines.append("=== OTC-СОБЫТИЯ ПО ФЬЮЧЕРСАМ (|dOI|>=50) ===")
