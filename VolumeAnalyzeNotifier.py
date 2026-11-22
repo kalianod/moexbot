@@ -97,8 +97,10 @@ def build_email(last_d, prev_d, new_sig, otc):
         for _, r in new_sig.iterrows():
             nm = f" ({r['shortname']})" if r.get('shortname') else ""
             lines.append(
-                f"  {r['secid']}{nm}: ratio={r['ratio']:.2f} "
-                f"streak={int(r['streak'])} move={r['move_pct']:.1f}%")
+                stype = f" ({r['signal_type']})" if r.get('signal_type') else ""
+                lines.append(
+                    f"  {r['secid']}{nm}{stype}: ratio={r['ratio']:.2f} "
+                    f"streak={int(r['streak'])} move={r['move_pct']:.1f}%")
         lines.append("")
     if not otc.empty:
         lines.append("=== OTC-СОБЫТИЯ ПО ФЬЮЧЕРСАМ (|dOI|>=50) ===")
@@ -111,6 +113,11 @@ def build_email(last_d, prev_d, new_sig, otc):
                 + (f" (strict {int(r['otc_strict_bars'])})"
                    if r['otc_strict_bars'] else ""))
         lines.append("")
+    lines.append("")
+    lines.append("⚠️ УПРАВЛЕНИЕ РИСКАМИ (методика Мурада):")
+    lines.append("  • Вход: открытие следующего торгового дня")
+    lines.append("  • Стоп-лосс: жесткий, -17% от цены входа")
+    lines.append("  • Тайм-стоп: принудительный выход через 10 торговых дней")
     lines.append("---")
     lines.append("Автоматическое сообщение MOEX Dashboard")
     return subj, "\n".join(lines)

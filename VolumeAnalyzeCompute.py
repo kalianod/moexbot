@@ -154,12 +154,17 @@ def main():
         # [UPDATE v9] Считаем метрики цены ДО проверки is_signal
         last_day_change_pct, avg_60d_abs_change_pct = compute_price_metrics(con, secid, dates, last_date)
 
+        # [UPDATE v10] Ловим и рост, и падение с симметричным порогом
         is_signal = 1 if (
             ratio >= RATIO_MIN and
             ratio <= RATIO_MAX and
             avg >= MIN_AVG_60D_RUB and
-            last_day_change_pct >= PRICE_CHANGE_MIN_PCT
+            abs(last_day_change_pct) >= PRICE_CHANGE_MIN_PCT
         ) else 0
+        
+        signal_type = None
+        if is_signal:
+            signal_type = 'Рост' if last_day_change_pct > 0 else 'Падение'
         n_signals += is_signal
 
         # [UPDATE v4] серия дней; исходный расчёт выше не изменён
@@ -168,10 +173,10 @@ def main():
         con.execute(
             "INSERT OR REPLACE INTO volume_analyze_signals "
             "(secid,tradedate,sessions,sum_60d_rub,avg_60d_rub,last_day_rub,ratio,is_signal,"
-            "consecutive_high_volume_days,last_day_change_pct,avg_60d_abs_change_pct) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            "consecutive_high_volume_days,last_day_change_pct,avg_60d_abs_change_pct,signal_type) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (secid, last_date, len(rows), sum_rub, avg, last_day, ratio, is_signal,
-             streak, last_day_change_pct, avg_60d_abs_change_pct)
+             streak, last_day_change_pct, avg_60d_abs_change_pct, signal_type)
         )
         con.commit()
 

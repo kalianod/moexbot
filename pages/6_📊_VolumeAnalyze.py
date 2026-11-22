@@ -28,7 +28,7 @@ def load_signals():
         "s.tradedate, s.sessions, s.sum_60d_rub, s.avg_60d_rub, "
         "s.last_day_rub, s.ratio, s.is_signal, "
         "s.consecutive_high_volume_days, s.last_day_change_pct, "
-        "s.avg_60d_abs_change_pct, fs.net_yur_pct, "
+        "s.avg_60d_abs_change_pct, s.signal_type, fs.net_yur_pct, "
         "otc.otc_bars, otc.otc_strict_bars, otc.otc_volume, otc.otc_delta_oi, "
         "otc.otc_open_bars, otc.otc_close_bars, otc.status AS otc_status "
         "FROM volume_analyze_signals s "
@@ -71,6 +71,7 @@ else:
         table['last_day_str'] = (table['last_day_rub'] / 1e6).apply(lambda x: f'{x:.1f}')
         table['ratio_x'] = table['ratio'].apply(lambda x: f'×{x:.2f}')
         table['signal_icon'] = table['is_signal'].apply(lambda x: '🔥' if x == 1 else '—')
+        table['signal_type_icon'] = table.apply(lambda r: '🟢 Рост' if r.get('signal_type') == 'Рост' else ('🔴 Падение' if r.get('signal_type') == 'Падение' else '—'), axis=1)
 
         # [UPDATE v4] Движение свечи последней сессии: (close-open)/open*100
         def _fmt_price_change(row):
@@ -112,9 +113,9 @@ else:
             return f'{int(b)} / {doi} {d}'
         table['otc_display'] = table.apply(_fmt_otc, axis=1)
         table = table[['secid','name','tradedate','avg_60d_str','last_day_str',
-                       'ratio_x','signal_icon','price_change_display','net_yur_display','otc_display']]
+                       'ratio_x','signal_icon','signal_type_icon','price_change_display','net_yur_display','otc_display']]
         table.columns = ['Тикер','Название','Сессия','Среднее 60д, млн ₽',
-                         f'Оборот {last}, млн ₽','Рост к среднему','Сигнал',
+                         f'Оборот {last}, млн ₽','Рост к среднему','Сигнал','Тип',
                          'Динамика цены','Net YUR % (фьюч.)','OTC 10д']
 
         # [UPDATE v4] Метрики по тикеру для подсветки (в table остались только строки-надписи)
@@ -199,8 +200,8 @@ else:
             con2.close()
 
 
-        st.caption('Сигнал 🔥 = оборот 2.5–6.5 × от среднего за 60 сессий (при среднем > 100 млн ₽) '
-                   'И рост цены за день ≥ 1.0%. Это отсекает шум и ложные пробои на падении.')
+        st.caption('⚠️ Правила управления позицией (по методике Мурада): Вход на след. день. Стоп-лосс жесткий -17%. Тайм-стоп 10 дней. '
+                   'Сигнал 🔥 = оборот 2.5–6.5 × от среднего (>100 млн ₽) И изменение цены ≥ 1.0% (🟢 Рост или 🔴 Падение).')
 
         # [UPDATE v4] Графики только у подсвеченных бумаг: 20 сессий до сигнала + день сигнала
         st.subheader('📈 Графики подсвеченных акций — 63 сессия')
