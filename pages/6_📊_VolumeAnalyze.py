@@ -231,8 +231,57 @@ else:
                         st.warning('Нет данных для графика.')
                         continue
                     cdf = cdf.sort_values('tradedate').reset_index(drop=True)
-                    fig = make_subplots(rows=2, cols=1, shared_xaxes=True,
-                                        vertical_spacing=0.03, row_heights=[0.75, 0.25])
+                    fig = make_subplots(rows=3, cols=1, shared_xaxes=True,
+                                        vertical_spacing=0.03, row_heights=[0.55, 0.20, 0.25])
+                    # === OTC АНОМАЛИИ (третий ряд) ===
+                    # Найти фьючерс для этой акции
+                    fut_df = pd.read_sql_query(
+                        "SELECT futures_ticker FROM volume_analyze_futures_map "
+                        "WHERE secid=? AND expiration_date >= date('now') "
+                        "ORDER BY expiration_date LIMIT 1",
+                        con, params=[sid])
+                    
+                    otc_daily = pd.DataFrame({'tradedate': [], 'delta_oi_sum': [], 'bar_count': []})
+                    if not fut_df.empty:
+                        fut_ticker = fut_df.iloc[0]['futures_ticker']
+                        # Загрузить 5-мин данные и рассчитать OTC-аномалии
+                        otc_q = """
+                            WITH futoi_agg AS (
+                                SELECT tradedate, tradetime,
+                                       SUM(CASE WHEN clgroup='YUR' THEN pos_long ELSE 0 END) as yur_long,
+                                       SUM(CASE WHEN clgroup='FIZ' THEN pos_long ELSE 0 END) as fiz_long
+                                FROM futoi_data
+                                WHERE symbol=? AND tradedate >= date('now', '-63 days')
+                                GROUP BY tradedate, tradetime
+                            ),
+                            otc_calc AS (
+                                SELECT f.tradedate, f.tradetime,
+                                       (f.yur_long + f.fiz_long) as oi,
+                                       (f.yur_long + f.fiz_long) - LAG(f.yur_long + f.fiz_long) 
+                                           OVER (PARTITION BY f.tradedate ORDER BY f.tradetime) as delta_oi,
+                                       b.vol
+                                FROM futoi_agg f
+                                JOIN bar_stats b ON f.tradedate=b.tradedate 
+                                    AND f.tradetime=b.tradetime AND b.symbol=?
+                                WHERE f.tradetime > (SELECT MIN(tradetime) FROM futoi_agg 
+                                                     WHERE tradedate=f.tradedate)
+                            )
+                            SELECT tradedate, tradetime, delta_oi, vol,
+                                   ABS(delta_oi) * 1.0 / NULLIF(vol, 0) as ratio
+                            FROM otc_calc
+                            WHERE ABS(delta_oi) >= 50 AND vol >= 1
+                              AND ABS(delta_oi) * 1.0 / NULLIF(vol, 0) > 2
+                        """
+                        otc_bars = pd.read_sql_query(otc_q, con, params=[fut_ticker, fut_ticker])
+                        
+                        if not otc_bars.empty:
+                            # Агрегировать по дням
+                            otc_daily = otc_bars.groupby('tradedate').agg(
+                                delta_oi_sum=('delta_oi', lambda x: sum(abs(v) for v in x)),
+                                bar_count=('delta_oi', 'count'),
+                                dir_sum=('delta_oi', 'sum')
+                            ).reset_index()
+                    
                     fig.add_trace(go.Candlestick(
                         x=cdf['tradedate'], open=cdf['open'], high=cdf['high'],
                         low=cdf['low'], close=cdf['close'], name='OHLC',
@@ -247,7 +296,36 @@ else:
                                       showlegend=True,
                                       margin=dict(l=10, r=10, t=30, b=10))
                     fig.update_yaxes(title_text='Цена, ₽', row=1, col=1)
+                    # Добавить третий ряд с OTC
+                    if not otc_daily.empty:
+                        # Создать полный ряд дат для выравнивания
+                        all_dates = pd.DataFrame({'tradedate': cdf['tradedate']})
+                        otc_merged = all_dates.merge(otc_daily, on='tradedate', how='left').fillna(0)
+                        
+                        hover_otc = []
+                        for _, row in otc_merged.iterrows():
+                            if row['bar_count'] > 0:
+                                hover_otc.append(
+                                    f"<b>OTC события {row['tradedate']}</b><br>"
+                                    f"Сумма |ΔOI|: {int(row['delta_oi_sum']):,}<br>"
+                                    f"Количество баров: {int(row['bar_count'])}<br>"
+                                    f"Направление: {'открытие' if row['dir_sum'] > 0 else 'закрытие'}"
+                                )
+                            else:
+                                hover_otc.append("")
+                        
+                        fig.add_trace(go.Bar(
+                            x=otc_merged['tradedate'],
+                            y=otc_merged['delta_oi_sum'],
+                            name='OTC Аномалии',
+                            marker_color=['#26a69a' if (row.get('dir_sum') or 0) > 0 else '#ef5350' for _, row in otc_merged.iterrows()],
+                            opacity=0.8,
+                            text=hover_otc,
+                            hoverinfo='text'
+                        ), row=3, col=1)
+                    
                     fig.update_yaxes(title_text='Оборот, млн ₽', row=2, col=1)
+                    fig.update_yaxes(title_text='OTC |ΔOI|', row=3, col=1)
                     fig.update_xaxes(type='category', nticks=12)
                     st.plotly_chart(fig, width='stretch')
             con.close()
