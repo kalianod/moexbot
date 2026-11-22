@@ -5,7 +5,8 @@
 #   - окно = 60 последних tradedate из volume_analyze_daily (единый MOEX-календарь)
 #   - для каждой акции: sum_60d, avg_60d = sum/60, last_day = value последней сессии
 #   - ratio = last_day / avg_60d
-#   - is_signal = 1, если ratio >= 1.7 И sum_60d > 60 млн руб.
+#   - is_signal: см. актуальные пороги в VolumeAnalyzeConfig (v12).
+#     Это МАРКЕР аномалии, не валидированный сигнал на покупку.
 #   - бумаги с <60 сессиями в окне - исключаются из сигналов (по требованию)
 # Идемпотентно: INSERT OR REPLACE по (secid, tradedate) в volume_analyze_signals.
 #
@@ -19,6 +20,7 @@ import os, sys, sqlite3, datetime as dt
 from VolumeAnalyzeConfig import (
     RATIO_MIN, RATIO_MAX, PRICE_CHANGE_MIN_PCT, MIN_AVG_60D_RUB,
     DB_PATH, WINDOW_SESSIONS, MIN_SUM_RUB, SIGNAL_MULT, EXCLUDE_WEEKENDS,
+    VOLUME_BASELINE_ALL_BARS,
 )
 
 # [UPDATE v5] только будние сессии; праздник 2026-11-04 оставлен сознательно
@@ -120,6 +122,19 @@ def main():
     last_date = dates[0]
     placeholders = ",".join("?" * len(dates))
 
+    # [v12] База объёма - ВСЕ бары (вкл. выходные), сигнальный день остаётся будним.
+    if VOLUME_BASELINE_ALL_BARS:
+        vol_dates = [r[0] for r in con.execute(
+            "SELECT DISTINCT tradedate FROM volume_analyze_daily "
+            "ORDER BY tradedate DESC LIMIT ?", (WINDOW_SESSIONS,)
+        ).fetchall()]
+    else:
+        vol_dates = dates
+    if len(vol_dates) < WINDOW_SESSIONS:
+        print(f"[SKIP] баров для базы объёма {len(vol_dates)} < {WINDOW_SESSIONS}")
+        con.close(); return
+    vol_ph = ",".join("?" * len(vol_dates))
+
     # [UPDATE v4] удлинённый список дат для скользящего среднего серии
     streak_dates = [r[0] for r in con.execute(
         "SELECT DISTINCT tradedate FROM volume_analyze_daily WHERE 1=1" + _WD_FILTER + " "
@@ -136,8 +151,8 @@ def main():
     for secid in secids:
         rows = con.execute(
             f"SELECT tradedate, value_rub FROM volume_analyze_daily "
-            f"WHERE secid=? AND tradedate IN ({placeholders})",
-            (secid, *dates)
+            f"WHERE secid=? AND tradedate IN ({vol_ph})",
+            (secid, *vol_dates)
         ).fetchall()
         n_total += 1
         if len(rows) < WINDOW_SESSIONS:
@@ -183,7 +198,7 @@ def main():
     print(f"[OK] last_date={last_date} sessions_in_window={len(dates)}")
     print(f"[OK] secids_total={n_total} secids_with_60sessions={n_with_60} signals={n_signals}")
 
-    print("\n[TOP RATIO - все бумаги с 60+ сессиями (сигнал = avg>60M и ratio>=1.7), топ-10]")
+    print("\n[TOP RATIO - маркеры аномалии (пороги из Config), топ-10]")
     for row in con.execute(
         "SELECT secid, ratio, last_day_rub, avg_60d_rub, sum_60d_rub, is_signal "
         "FROM volume_analyze_signals WHERE tradedate=? "
