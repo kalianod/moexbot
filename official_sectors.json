@@ -1,0 +1,284 @@
+{
+ "sectors": {
+  "Нефть и газ": {
+   "stocks": [
+    {
+     "Ticker": "BANEP"
+    },
+    {
+     "Ticker": "GAZP"
+    },
+    {
+     "Ticker": "LKOH"
+    },
+    {
+     "Ticker": "NVTK"
+    },
+    {
+     "Ticker": "ROSN"
+    },
+    {
+     "Ticker": "SNGS"
+    },
+    {
+     "Ticker": "SNGSP"
+    },
+    {
+     "Ticker": "TATN"
+    },
+    {
+     "Ticker": "TATNP"
+    },
+    {
+     "Ticker": "TRNFP"
+    }
+   ],
+   "top_n": 3
+  },
+  "Финансы": {
+   "stocks": [
+    {
+     "Ticker": "BSPB"
+    },
+    {
+     "Ticker": "CBOM"
+    },
+    {
+     "Ticker": "DOMRF"
+    },
+    {
+     "Ticker": "MBNK"
+    },
+    {
+     "Ticker": "MOEX"
+    },
+    {
+     "Ticker": "RENI"
+    },
+    {
+     "Ticker": "SBER"
+    },
+    {
+     "Ticker": "SBERP"
+    },
+    {
+     "Ticker": "SFIN"
+    },
+    {
+     "Ticker": "SPBE"
+    },
+    {
+     "Ticker": "SVCB"
+    },
+    {
+     "Ticker": "T"
+    },
+    {
+     "Ticker": "VTBR"
+    }
+   ],
+   "top_n": 3
+  },
+  "Металлы и добыча": {
+   "stocks": [
+    {
+     "Ticker": "ALRS"
+    },
+    {
+     "Ticker": "CHMF"
+    },
+    {
+     "Ticker": "ENPG"
+    },
+    {
+     "Ticker": "GMKN"
+    },
+    {
+     "Ticker": "MAGN"
+    },
+    {
+     "Ticker": "MTLR"
+    },
+    {
+     "Ticker": "MTLRP"
+    },
+    {
+     "Ticker": "NLMK"
+    },
+    {
+     "Ticker": "PLZL"
+    },
+    {
+     "Ticker": "RASP"
+    },
+    {
+     "Ticker": "RUAL"
+    },
+    {
+     "Ticker": "SELG"
+    },
+    {
+     "Ticker": "TRMK"
+    },
+    {
+     "Ticker": "UGLD"
+    },
+    {
+     "Ticker": "VSMO"
+    }
+   ],
+   "top_n": 3
+  },
+  "Электроэнергетика": {
+   "stocks": [
+    {
+     "Ticker": "ELFV"
+    },
+    {
+     "Ticker": "FEES"
+    },
+    {
+     "Ticker": "HYDR"
+    },
+    {
+     "Ticker": "IRAO"
+    },
+    {
+     "Ticker": "LSNGP"
+    },
+    {
+     "Ticker": "MRKC"
+    },
+    {
+     "Ticker": "MRKP"
+    },
+    {
+     "Ticker": "MRKU"
+    },
+    {
+     "Ticker": "MRKV"
+    },
+    {
+     "Ticker": "MRKZ"
+    },
+    {
+     "Ticker": "MSNG"
+    },
+    {
+     "Ticker": "MSRS"
+    },
+    {
+     "Ticker": "OGKB"
+    },
+    {
+     "Ticker": "TGKA"
+    },
+    {
+     "Ticker": "UPRO"
+    }
+   ],
+   "top_n": 3
+  },
+  "Телекоммуникации": {
+   "stocks": [
+    {
+     "Ticker": "MGTSP"
+    },
+    {
+     "Ticker": "MTSS"
+    },
+    {
+     "Ticker": "RTKM"
+    },
+    {
+     "Ticker": "RTKMP"
+    }
+   ],
+   "top_n": 3
+  },
+  "Транспорт": {
+   "stocks": [
+    {
+     "Ticker": "AFLT"
+    },
+    {
+     "Ticker": "FESH"
+    },
+    {
+     "Ticker": "FLOT"
+    },
+    {
+     "Ticker": "NKHP"
+    },
+    {
+     "Ticker": "NMTP"
+    }
+   ],
+   "top_n": 3
+  },
+  "Потребительские товары": {
+   "stocks": [
+    {
+     "Ticker": "APTK"
+    },
+    {
+     "Ticker": "AQUA"
+    },
+    {
+     "Ticker": "BELU"
+    },
+    {
+     "Ticker": "FIXR"
+    },
+    {
+     "Ticker": "GEMC"
+    },
+    {
+     "Ticker": "LENT"
+    },
+    {
+     "Ticker": "MDMG"
+    },
+    {
+     "Ticker": "MGNT"
+    },
+    {
+     "Ticker": "OZPH"
+    },
+    {
+     "Ticker": "PRMD"
+    },
+    {
+     "Ticker": "RAGR"
+    },
+    {
+     "Ticker": "SVAV"
+    },
+    {
+     "Ticker": "VSEH"
+    },
+    {
+     "Ticker": "WUSH"
+    },
+    {
+     "Ticker": "X5"
+    }
+   ],
+   "top_n": 3
+  },
+  "Химия и нефтехимия": {
+   "stocks": [
+    {
+     "Ticker": "AKRN"
+    },
+    {
+     "Ticker": "NKNCP"
+    },
+    {
+     "Ticker": "PHOR"
+    }
+   ],
+   "top_n": 3
+  }
+ }
+}

@@ -450,6 +450,8 @@ class MomentumBotMOEX:
         self.notification_interval = 24 * 3600  # Оповещения раз в 24 часа
         
         self.min_12m_momentum = 0.0
+        # [MINHOLD] мин. срок удержания (дней) для МЯГКИХ выходов; стоп-лосс не блокируется
+        self.min_hold_days = int(os.getenv('MIN_HOLD_DAYS', '5'))
         
         self.weights = {'12M': 0.40, '6M': 0.35, '1M': 0.25}
         
@@ -750,6 +752,13 @@ class MomentumBotMOEX:
                 momentum_12m = ((price_1m_ago - price_12m_ago) / price_12m_ago) * 100 if price_12m_ago > 0 else 0
                 absolute_momentum_6m = ((current_price - price_6m_ago) / price_6m_ago) * 100 if price_6m_ago > 0 else 0
                 absolute_momentum_12m = ((current_price - price_12m_ago) / price_12m_ago) * 100 if price_12m_ago > 0 else 0
+                # [LOGIC-3] планка фильтра: 179 баров (~8.5 мес) — НАМЕРЕННО строже календарных 6M.
+                # Календарный absolute_momentum_6m сохранён для отчётов (6M vs 6M).
+                bench_hurdle = None
+                if len(df) >= 180:
+                    _p179 = df['close'].iloc[-180]
+                    if _p179 > 0:
+                        bench_hurdle = ((current_price - _p179) / _p179) * 100
                 
             except ZeroDivisionError:
                 logger.error(f"❌ Ошибка деления на ноль для бенчмарка {self.benchmark_symbol}")
@@ -768,6 +777,7 @@ class MomentumBotMOEX:
                 'momentum_12m': momentum_12m,
                 'absolute_momentum_6m': absolute_momentum_6m,
                 'absolute_momentum_12m': absolute_momentum_12m,
+                'bench_hurdle': bench_hurdle,
                 'timestamp': datetime.now()
             }
             
@@ -835,15 +845,19 @@ class MomentumBotMOEX:
                 momentum_12m = ((price_1m_ago - price_12m_ago) / price_12m_ago) * 100 if price_12m_ago > 0 else 0
                 absolute_momentum = ((current_price - price_12m_ago) / price_12m_ago) * 100 if price_12m_ago > 0 else 0
                 absolute_momentum_6m = ((current_price - price_6m_ago) / price_6m_ago) * 100 if price_6m_ago > 0 else 0
+                # [LOGIC-1] абсолютный 1M моментум — нужен для comb по логике бэктеста
+                absolute_momentum_1m = ((current_price - price_1m_ago) / price_1m_ago) * 100 if price_1m_ago > 0 else 0
                 
             except ZeroDivisionError:
                 logger.error(f"❌ Ошибка деления на ноль для {symbol}")
                 return None
             
+            # [LOGIC-1] comb из АБСОЛЮТНЫХ моментумов (как в бэктест-движке).
+            # Лаговые momentum_12m/6m/1m сохранены для отчётов; фильтр — пункт 2.
             combined_momentum = (
-                momentum_12m * self.weights['12M'] +
-                momentum_6m * self.weights['6M'] +
-                momentum_1m * self.weights['1M']
+                absolute_momentum * self.weights['12M'] +
+                absolute_momentum_6m * self.weights['6M'] +
+                absolute_momentum_1m * self.weights['1M']
             )
             
             sma_fast = df['close'].tail(self.sma_fast_period).mean()
@@ -974,9 +988,10 @@ class MomentumBotMOEX:
                     logger.debug(f"  ⚠️ {symbol}: нет данных для анализа")
                     continue
                 
-                if asset_data.momentum_12m < self.min_12m_momentum:
+                # [LOGIC-2] фильтр входа по АБСОЛЮТНОМУ 12M (как в бэктест-движке)
+                if asset_data.absolute_momentum < self.min_12m_momentum:
                     filter_stats['failed_12m'] += 1
-                    logger.debug(f"  ❌ {symbol}: низкий 12M моментум ({asset_data.momentum_12m:+.1f}% < {self.min_12m_momentum}%)")
+                    logger.debug(f"  ❌ {symbol}: низкий 12M моментум ({asset_data.absolute_momentum:+.1f}% < {self.min_12m_momentum}%)")
                     continue
                 filter_stats['passed_12m'] += 1
                 
@@ -987,9 +1002,13 @@ class MomentumBotMOEX:
                 filter_stats['passed_sma'] += 1
                 
                 if benchmark_data:
-                    if asset_data.absolute_momentum_6m <= benchmark_data['absolute_momentum_6m']:
+                    # [LOGIC-3] строгая планка 179 баров; fallback на календарные 6M
+                    _hurdle = benchmark_data.get('bench_hurdle')
+                    if _hurdle is None:
+                        _hurdle = benchmark_data['absolute_momentum_6m']
+                    if asset_data.absolute_momentum_6m <= _hurdle:
                         filter_stats['failed_benchmark'] += 1
-                        logger.debug(f"  ❌ {symbol}: 6M моментум ({asset_data.absolute_momentum_6m:+.1f}%) <= бенчмарку ({benchmark_data['absolute_momentum_6m']:+.1f}%)")
+                        logger.debug(f"  ❌ {symbol}: 6M моментум ({asset_data.absolute_momentum_6m:+.1f}%) <= планке ({_hurdle:+.1f}%)")
                         continue
                     filter_stats['passed_benchmark'] += 1
                 else:
@@ -1283,6 +1302,22 @@ class MomentumBotMOEX:
                     sell_reason = f"6M моментум ({asset.absolute_momentum_6m:+.1f}%) < бенчмарка ({benchmark_data['absolute_momentum_6m']:+.1f}%)"
                     should_sell = True
                 
+                # [MINHOLD] откладываем мягкий выход, если позиция моложе min_hold_days.
+                # fail-safe: нет/не парсится entry_time -> выход РАЗРЕШЁН.
+                if should_sell and self.min_hold_days > 0 and not sell_reason.startswith("Достигнут стоп-лосс"):
+                    _et = self.current_portfolio.get(symbol, {}).get('entry_time')
+                    if isinstance(_et, str):
+                        try:
+                            _et = datetime.fromisoformat(_et.replace('Z', '+00:00'))
+                        except Exception:
+                            _et = None
+                    if isinstance(_et, datetime):
+                        _now = datetime.now(_et.tzinfo) if _et.tzinfo else datetime.now()
+                        _held = (_now - _et).days
+                        if _held < self.min_hold_days:
+                            logger.info(f"⏳ MINHOLD {symbol}: {_held} дн < {self.min_hold_days}, выход отложен ({sell_reason})")
+                            should_sell = False
+
                 if should_sell:
                     entry_data = self.current_portfolio.get(symbol, {})
                     # FIX: Безопасное преобразование entry_price

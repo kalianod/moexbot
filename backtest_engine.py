@@ -389,13 +389,24 @@ class BacktestSectors:
                     return sector
         return 'Other'
 
-    def _check_bench(self):
+    def _check_bench(self, upto_date=None):
         h = self.loader.history(BENCHMARK, mode=self.mode)
         if h is None: return None
         dates, o, hi, lo, c = h
-        # абсолютный 6m
-        if len(c) < 180: return None
-        return (c[-1]/c[-180] - 1)*100
+        # [FIX v4] Бенчмарк считается НА ДАТУ СИГНАЛА, а не на конец ряда.
+        # Устранён look-ahead: раньше фильтр видел итог всего окна вперёд.
+        # upto_date=None -> прежнее поведение (обратная совместимость).
+        if upto_date is None:
+            idx = len(c) - 1
+        else:
+            idx = None
+            for i, d in enumerate(dates):
+                if d > upto_date: break
+                idx = i
+            if idx is None: return None
+        # смещение 179 сохранено точно как в исходном c[-1]/c[-180]
+        if idx < 179: return None
+        return (c[idx]/c[idx-179] - 1)*100
 
     def _check_exits(self, dt, snaps):
         for sym in list(self.pf.positions.keys()):
@@ -494,7 +505,7 @@ class BacktestSectors:
                 s = self._mom_by_calendar(sym, dt_str)
                 if s: snaps[sym] = s
             self._check_exits(dt_str, snaps)
-            bench6 = self._check_bench()
+            bench6 = self._check_bench(dt_str)  # [FIX v4] без заглядывания вперёд
             need_reb = (last_reb is None or (dt - last_reb).days >= 1)  # в боте ребаланс при каждом check
             if need_reb:
                 self._do_rebalance(dt_str, snaps, bench6)
