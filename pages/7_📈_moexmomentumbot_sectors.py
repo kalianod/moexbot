@@ -181,3 +181,30 @@ if _env_bl:
     st.caption(f'Дополнительно из EXCLUDE_TICKERS в окружении: {", ".join(_env_bl)} '
                f'(правится только в юните, из дашборда не убирается)')
 st.caption(f"Файл: {BL} | обновлён: {_bl.get('updated', '—')}")
+
+# ---------- Экспозиция по дням (бэктест 2026) ----------
+st.subheader('📊 Экспозиция по дням — как бумаги перетекают друг в друга')
+st.caption('Это БЭКТЕСТ окна 2026-01-05 … 2026-11-05 на данных из БД, не живой портфель. '
+           'Кэш снизу серым — в бою его нужно держать в денежном рынке; '
+           'в расчёте на него начислялась ставка. Наведение показывает состав на день, '
+           'клик по легенде выключает сегмент.')
+import sys as _sys
+if BASE not in _sys.path:
+    _sys.path.insert(0, BASE)
+try:
+    import composition_chart as CC
+    _c1, _c2 = st.columns([1, 1])
+    _n = _c1.slider('Сколько бумаг показывать отдельно', 5, 30, 16,
+                    help='остальные складываются в «прочие акции»')
+    _only = _c2.checkbox('Только акции (без кэша, масштаб до 100%)')
+    _fig, _top, _mean = CC.build(_n)
+    if _only:
+        _fig.data = tuple(t for t in _fig.data if t.name != 'КЭШ (денежный рынок)')
+        _fig.update_layout(title=f'Только акции, топ-{_n} (нормировано до 100%)')
+    st.plotly_chart(_fig, use_container_width=True)
+    st.caption('Топ по среднему весу: ' + ', '.join(f'{s} {_mean[s]:.1f}%' for s in _top))
+except FileNotFoundError:
+    st.info('Нет composition_2026_full.csv. Сгенерируйте: '
+            '`./venv/bin/python composition_2026.py`')
+except Exception as e:
+    st.warning(f'График недоступен: {type(e).__name__}: {e}')
