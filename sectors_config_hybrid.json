@@ -410,14 +410,14 @@
      "Shortname": "Лензолото",
      "Name": "\"Лензолото\" ПАО ао",
      "ISIN": "RU000A0JP1N2",
-     "Echelon": 3
+     "Echelon": null
     },
     {
      "Ticker": "LNZLP",
      "Shortname": "Лензол. ап",
      "Name": "\"Лензолото\" ПАО ап",
      "ISIN": "RU000A0JP1P7",
-     "Echelon": 3
+     "Echelon": null
     },
     {
      "Ticker": "BLNG",
@@ -455,7 +455,8 @@
      "Echelon": 3
     },
     {
-     "Ticker": "ENPG"
+     "Ticker": "ENPG",
+     "Echelon": 1
     },
     {
      "Ticker": "TRMK",
@@ -708,7 +709,7 @@
      "Shortname": "Лента ао",
      "Name": "Лента МКПАО ао",
      "ISIN": "RU000A102S15",
-     "Echelon": 1
+     "Echelon": 3
     },
     {
      "Ticker": "MVID",
@@ -935,7 +936,7 @@
      "Shortname": "ЯНДЕКС",
      "Name": "МКПАО ЯНДЕКС",
      "ISIN": "RU000A107T19",
-     "Echelon": 1
+     "Echelon": null
     },
     {
      "Ticker": "OZON",
@@ -956,7 +957,7 @@
      "Shortname": "ТКС",
      "Name": "ТКС Холдинг ао",
      "ISIN": "RU000A0JPLH4",
-     "Echelon": 1
+     "Echelon": null
     },
     {
      "Ticker": "CNRU",
@@ -1070,7 +1071,7 @@
      "Shortname": "ДВМП ао",
      "Name": "ДВ морское пароходство ПАО ао",
      "ISIN": "RU0008992318",
-     "Echelon": 2
+     "Echelon": 3
     },
     {
      "Ticker": "UTAR",
@@ -1267,7 +1268,7 @@
      "Shortname": "ЕвроТранс",
      "Name": "ЕвроТранс ао",
      "ISIN": "RU000A1002V2",
-     "Echelon": 1
+     "Echelon": 3
     },
     {
      "Ticker": "AMEZ",

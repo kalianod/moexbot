@@ -82,6 +82,22 @@ def main():
             {'Ticker': t, 'Echelon': lvl.get(t)})
         loc[t] = (sec, None); added.append((t, sec))
     print(f'\nперенесено по бирже: {len(moved)} | добавлено вручную: {added}')
+    # [ECH] эшелон из биржевого ticker_meta.listlevel — авторитетнее ручного конфига
+    ech_fixed = []; ech_dead = []
+    for _name, _d in h['sectors'].items():
+        for _st in _d.get('stocks', []):
+            _t = (_st.get('Ticker') or '').upper()
+            if _t in lvl and lvl[_t] is not None:
+                if _st.get('Echelon') != lvl[_t]:
+                    ech_fixed.append((_t, _st.get('Echelon'), lvl[_t]))
+                    _st['Echelon'] = lvl[_t]
+            elif _t not in lvl:
+                # [ECH2] нет в биржевом снапшоте -> неизвестный эшелон, фильтр пропустит
+                if _st.get('Echelon') is not None:
+                    ech_dead.append((_t, _st.get('Echelon')))
+                    _st['Echelon'] = None
+    print('эшелон исправлен по бирже:', ech_fixed)
+    print('мёртвые тикеры (нет в снапшоте) -> Echelon=None:', ech_dead)
     h2s = {t: v[0] for t, v in loc.items()}
     print(f'покрытие: биржа {len(off)} | всего в карте {len(h2s)} | торгуется в БД {len(db)}')
     unc = sorted(db - set(h2s)); dead = sorted(set(h2s) - db)

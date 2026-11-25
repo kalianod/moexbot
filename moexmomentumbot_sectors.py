@@ -3,7 +3,7 @@ import time
 import requests
 import pandas as pd
 import numpy as np
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
 import logging
 import logging.handlers
@@ -110,6 +110,15 @@ class MOEXDataFetcher:
     def __init__(self):
         self.session = requests.Session()
         self.session.headers.update({'User-Agent': 'MomentumBotMOEX/1.0'})
+        # [LOGIC-8] на сервере в цепочке TLS самоподписанный сертификат (прокси),
+        # ISS недоступен -> run() завершается на test_moex_connection.
+        # Отключаем проверку ТОЛЬКО для этой сессии, не глобально (в отличие от hedgebot).
+        self.session.verify = False
+        try:
+            import urllib3
+            urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+        except Exception:
+            pass
         
         self.stocks_cache_file = 'logs/moex_stocks_cache.json'
         self.stocks_cache_ttl = 30 * 24 * 3600  # Увеличен с 180 до 30 дней
@@ -127,7 +136,8 @@ class MOEXDataFetcher:
     
     def load_sectors_config(self) -> Dict:
         """Загрузка конфигурации секторов из файла"""
-        config_file = 'sectors_config.json'
+        # [LOGIC-6] имя конфига из .env; дефолт — исходный файл (обратная совместимость)
+        config_file = os.getenv('SECTORS_CONFIG_FILE', 'sectors_config.json')
         try:
             if os.path.exists(config_file):
                 with open(config_file, 'r', encoding='utf-8') as f:
@@ -155,12 +165,25 @@ class MOEXDataFetcher:
         
         assets = []
         total_stocks = 0
+        # [LOGIC-5] только 1-2 эшелон: 3-й убыточен во всех 5 окнах (echelon3_test)
+        _allowed = {int(x) for x in os.getenv('ALLOWED_ECHELONS', '1,2').split(',') if x.strip().isdigit()}
+        _skipped = []
         
         for sector_name, sector_data in self.sectors_config.get('sectors', {}).items():
             stocks_list = sector_data.get('stocks', [])
             for stock in stocks_list:
                 ticker = stock.get('Ticker', '').upper()
                 name = stock.get('Name', ticker)
+                
+                # [LOGIC-5] отсев по эшелону; неизвестный -> пропуск + лог
+                _ech = stock.get('Echelon')
+                try:
+                    _ech = int(_ech)
+                except (TypeError, ValueError):
+                    _ech = None
+                if _ech not in _allowed:
+                    _skipped.append(f"{ticker}:{_ech}")
+                    continue
                 
                 assets.append({
                     'symbol': ticker,
@@ -172,6 +195,10 @@ class MOEXDataFetcher:
                 total_stocks += 1
         
         logger.info(f"✅ Из конфига загружено {total_stocks} акций в {len(self.sectors_config.get('sectors', {}))} секторах")
+        # [LOGIC-5] отчёт по отсеву эшелона
+        if _skipped:
+            logger.info(f"🚫 [LOGIC-5] отсев по эшелону {sorted(_allowed)}: пропущено {len(_skipped)} бумаг")
+            logger.info(f"   пропущены (тикер:эшелон): {', '.join(_skipped[:40])}")
         
         for i, asset in enumerate(assets[:10]):
             logger.debug(f"  {i+1}. {asset['symbol']} - {asset['name']} ({asset['sector']})")
@@ -316,7 +343,11 @@ class MOEXDataFetcher:
                                         if col in df.columns:
                                             df[col] = pd.to_numeric(df[col], errors='coerce')
                                     
-                                    logger.info(f"✅ apimoex: получено {len(df)} свечей для {symbol} на {board}")
+                                    # [LOGIC-7] только будни: выходные сессии тонкие, их close
+                                    # шумит в SMA/ATR. Замер: все бары хуже на 2.00/3.26 п.п.
+                                    _n0 = len(df)
+                                    df = df[df['timestamp'].dt.weekday < 5].reset_index(drop=True)
+                                    logger.info(f"✅ apimoex: получено {len(df)} свечей для {symbol} на {board} (отсев выходных: {_n0 - len(df)})")
                                     return df
                             except Exception as e:
                                 logger.debug(f"apimoex {board} для {symbol}: {e}")
@@ -350,7 +381,10 @@ class MOEXDataFetcher:
                                 for col in ['open', 'close', 'high', 'low']:
                                     df[col] = pd.to_numeric(df[col], errors='coerce')
                                 
-                                logger.info(f"✅ Старый метод: получено {len(df)} свечей для {symbol}")
+                                # [LOGIC-7] тот же отсев выходных в резервном пути ISS
+                                _n0 = len(df)
+                                df = df[df['timestamp'].dt.weekday < 5].reset_index(drop=True)
+                                logger.info(f"✅ Старый метод: получено {len(df)} свечей для {symbol} (отсев выходных: {_n0 - len(df)})")
                                 return df
                         elif response.status_code == 429:  # Too Many Requests
                             logger.warning(f"⚠️ Rate limit для {symbol}, попытка {attempt+1}/{self.max_retries}")
@@ -441,9 +475,11 @@ class MomentumBotMOEX:
         self.top_assets_count = 200
         self.selected_count = 10
         
-        # Изменено: проверка по расписанию 2 раза в день
-        self.check_times = ["14:10", "19:10"]  # GMT+3
-        self.report_time = "19:30"  # GMT+3 для отправки отчета
+        # [SCHED] времена в МСК, сравнение через _now_msk() (сервер в UTC).
+        # 09:45 МСК: вчерашняя дневная свеча закрыта -> паритет с бэктестом.
+        # Отчёт бота в то же время; вечерний срез 18:45 шлёт отдельный репортёр.
+        self.check_times = [t.strip() for t in os.getenv('CHECK_TIMES_MSK', '09:45').split(',') if t.strip()]
+        self.report_time = os.getenv('REPORT_TIME_MSK', '09:45').strip()
         self.check_interval = 12 * 3600  # Фолбэк интервал 12 часов
         
         self.last_notification_time = None
@@ -496,7 +532,7 @@ class MomentumBotMOEX:
         logger.info(f"📊 Параметры: Секторный отбор {self.top_assets_count} акций")
         logger.info(f"⚙️ Фильтры: 12M > {self.min_12m_momentum}%, SMA положительный")
         logger.info(f"📈 Источник данных: {'apimoex' if HAS_APIMOEX else 'MOEX API (apimoex недоступен)'}")
-        logger.info(f"🕐 Расписание: проверки в {self.check_times[0]} и {self.check_times[1]}, отчет в {self.report_time} (GMT+3)")
+        logger.info(f"🕐 Расписание: проверки в {', '.join(self.check_times)}, отчет в {self.report_time} (GMT+3)")
         logger.info(f"📊 Бенчмарк: {self.benchmark_symbol} ({self.benchmark_name})")
         logger.info(f"🎯 Стратегия: {'Секторный отбор' if self.use_sector_selection else 'Топ-10 отбор'}")
         logger.info(f"⚠️ Управление рисками: ATR({self.atr_period}) стоп-лосс x{self.atr_multiplier}")
@@ -811,8 +847,10 @@ class MomentumBotMOEX:
                 logger.error(f"❌ Нет исторических данных для {symbol}")
                 return None
             
-            if len(df) < 100:
-                logger.warning(f"⚠️ Мало исторических данных для {symbol}: {len(df)} дней")
+            # [LOGIC-9] минимум 253 бара — как idx>=252 в бэктест-движке.
+            # Иначе 12M моментум считается по обрезанной истории и завышается.
+            if len(df) < 253:
+                logger.warning(f"⚠️ Мало истории для {symbol}: {len(df)} баров (< 253), пропуск")
                 return None
             
             current_price = df['close'].iloc[-1]
@@ -1298,9 +1336,9 @@ class MomentumBotMOEX:
                     sell_reason = "SMA отрицательный"
                     should_sell = True
                 
-                elif benchmark_data and asset.absolute_momentum_6m < benchmark_data['absolute_momentum_6m']:
-                    sell_reason = f"6M моментум ({asset.absolute_momentum_6m:+.1f}%) < бенчмарка ({benchmark_data['absolute_momentum_6m']:+.1f}%)"
-                    should_sell = True
+                # [LOGIC-4] выход «6M < бенчмарка» УБРАН по замеру logic_decompose:
+                # срезал бычий 2023 на 8.55 п.п. (69.11% vs 77.66%), оборот +40%.
+                # Мягкие выходы теперь: абсолютный 12M<0 и SMA — как в бэктест-движке.
                 
                 # [MINHOLD] откладываем мягкий выход, если позиция моложе min_hold_days.
                 # fail-safe: нет/не парсится entry_time -> выход РАЗРЕШЁН.
@@ -1943,9 +1981,9 @@ class MomentumBotMOEX:
     def get_next_scheduled_time(self, target_times: List[str]) -> datetime:
         """
         Получение следующего запланированного времени для проверки
-        target_times: список строк времени в формате "HH:MM" (GMT+3)
+        target_times: список строк "HH:MM" в МСК
         """
-        now = datetime.now()
+        now = self._now_msk()
         next_times = []
         
         for time_str in target_times:
@@ -1963,12 +2001,16 @@ class MomentumBotMOEX:
         # Возвращаем ближайшее время
         return min(next_times)
     
+    def _now_msk(self) -> datetime:
+        """[SCHED] текущее время МСК (naive), независимо от таймзоны сервера."""
+        return datetime.now(timezone(timedelta(hours=3))).replace(tzinfo=None)
+
     def should_run_check_now(self) -> bool:
         """
         Проверка, нужно ли запускать проверку сейчас
-        по расписанию 14:10 и 19:10 GMT+3
+        по расписанию self.check_times в МСК
         """
-        now = datetime.now()
+        now = self._now_msk()
         current_time_str = now.strftime("%H:%M")
         
         # Допуск ±5 минут для запуска
@@ -1987,9 +2029,9 @@ class MomentumBotMOEX:
     def should_send_report_now(self) -> bool:
         """
         Проверка, нужно ли отправлять отчет сейчас
-        по расписанию 19:30 GMT+3
+        по расписанию self.report_time в МСК
         """
-        now = datetime.now()
+        now = self._now_msk()
         current_time_str = now.strftime("%H:%M")
         report_time = self.report_time
         
@@ -2049,9 +2091,10 @@ class MomentumBotMOEX:
             
             for signal in signals:
                 message = self.format_signal_message(signal)
-                if self.send_telegram_message(message, force=True):
-                    self.signal_history.append(signal)
-                    logger.info(f"✅ Сигнал отправлен: {signal['symbol']} {signal['action']}")
+                _sent = self.send_telegram_message(message, force=True)
+                # [HIST] журнал решений не должен зависеть от доставки уведомления
+                self.signal_history.append(signal)
+                logger.info(f"📌 Сигнал: {signal['symbol']} {signal['action']} (уведомление: {_sent})")
             
             # Отправляем объединенный отчет если нужно
             if send_report and self.should_send_report_now():
@@ -2114,7 +2157,7 @@ class MomentumBotMOEX:
         """Основной цикл работы бота с расписанием"""
         logger.info("=" * 60)
         logger.info("🚀 ЗАПУСК MOMENTUM BOT ДЛЯ МОСБИРЖИ (Секторный отбор + ATR стоп-лосс)")
-        logger.info(f"🕐 Расписание: проверки в {self.check_times[0]} и {self.check_times[1]}, отчет в {self.report_time} (GMT+3)")
+        logger.info(f"🕐 Расписание: проверки в {', '.join(self.check_times)}, отчет в {self.report_time} (GMT+3)")
         logger.info("=" * 60)
         
         self.load_state()
@@ -2133,7 +2176,8 @@ class MomentumBotMOEX:
         else:
             logger.info("✅ MOEX API доступен")
         
-        config_file = 'sectors_config.json'
+        # [LOGIC-6] та же переменная, что в load_sectors_config
+        config_file = os.getenv('SECTORS_CONFIG_FILE', 'sectors_config.json')
         if not os.path.exists(config_file):
             logger.error(f"❌ Конфигурационный файл {config_file} не найден!")
             if self.telegram_token and self.telegram_chat_id:
@@ -2154,7 +2198,7 @@ class MomentumBotMOEX:
                 f"⚙️ Фильтры: 12M > {self.min_12m_momentum}%, SMA положительный\n"
                 f"⚠️ Управление рисками: ATR({self.atr_period}) стоп-лосс x{self.atr_multiplier}\n"
                 f"📡 Источник данных: {'apimoex' if HAS_APIMOEX else 'MOEX API'}\n"
-                f"🕐 Расписание: проверки в {self.check_times[0]} и {self.check_times[1]}, отчет в {self.report_time} (GMT+3)\n"
+                f"🕐 Расписание: проверки в {', '.join(self.check_times)}, отчет в {self.report_time} (GMT+3)\n"
                 f"⏱️ Задержка между запросами: {self.analysis_request_delay} сек\n"
                 f"⚡ Версия: секторный отбор с расписанием (исправлена ошибка сравнения типов)"
             )
@@ -2193,14 +2237,16 @@ class MomentumBotMOEX:
                     if success:
                         logger.info(f"✅ Итерация #{iteration} успешно завершена")
                         
-                        if iteration % 3 == 0:
-                            self.save_state()
+                        # [PERSIST] сохраняем после КАЖДОГО успешного цикла: окно проверки
+                        # короткое, итераций мало — иначе позиции не попадут на диск
+                        # и потеряются при рестарте, а репортёр прочитает устаревший файл.
+                        self.save_state()
                     else:
                         logger.warning(f"⚠️ Итерация #{iteration} завершена с проблемами")
                 else:
                     # Вычисляем время до следующей проверки
                     next_check_time = self.get_next_scheduled_time(self.check_times)
-                    wait_seconds = (next_check_time - datetime.now()).total_seconds()
+                    wait_seconds = (next_check_time - self._now_msk()).total_seconds()
                     
                     if wait_seconds > 0:
                         logger.info(f"⏳ До следующей проверки в {next_check_time.strftime('%H:%M')}: {wait_seconds/60:.1f} минут")
