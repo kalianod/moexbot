@@ -128,3 +128,56 @@ with st.expander('Параметры стратегии'):
              'sectors_config': os.getenv('SECTORS_CONFIG_FILE', 'sectors_config.json'),
              'allowed_echelons': os.getenv('ALLOWED_ECHELONS', '1,2'),
              'version': state.get('version', '—')})
+
+# ---------- Чёрный список событийных бумаг ----------
+st.subheader('🚫 Чёрный список событийных бумаг')
+st.caption('Стратегия не читает новости. Список ведёт человек; бот читает его каждый цикл '
+           'без перезапуска. Тикеры из списка не попадают в кандидаты.')
+BL = os.path.join(BASE, 'moexmomentumbot_sectors_blacklist.json')
+
+def _load_bl():
+    try:
+        with open(BL, encoding='utf-8') as f: return json.load(f)
+    except Exception: return {'tickers': [], 'reasons': {}}
+
+def _save_bl(d):
+    d['updated'] = datetime.now(MSK).isoformat(timespec='seconds')
+    with open(BL, 'w', encoding='utf-8') as f: json.dump(d, f, ensure_ascii=False, indent=2)
+
+_bl = _load_bl()
+_env_bl = [t.strip().upper() for t in os.getenv('EXCLUDE_TICKERS', '').split(',') if t.strip()]
+
+with st.form('bl_add', clear_on_submit=True):
+    c1, c2 = st.columns([1, 2])
+    new_t = c1.text_input('Тикер', placeholder='LSRG')
+    new_r = c2.text_input('Причина', placeholder='делистинг, выкуп ниже рынка')
+    if st.form_submit_button('➕ Добавить в список'):
+        t = (new_t or '').strip().upper()
+        if not t:
+            st.warning('Введите тикер')
+        elif t in _bl.get('tickers', []):
+            st.info(f'{t} уже в списке')
+        else:
+            _bl.setdefault('tickers', []).append(t)
+            _bl.setdefault('reasons', {})[t] = new_r.strip() or 'без пояснения'
+            _save_bl(_bl)
+            st.success(f'{t} добавлен. Применится в следующем цикле бота.')
+            st.rerun()
+
+if _bl.get('tickers'):
+    for t in sorted(_bl['tickers']):
+        c1, c2, c3 = st.columns([1, 3, 1])
+        c1.markdown(f'**{t}**')
+        c2.write(_bl.get('reasons', {}).get(t, '—'))
+        if c3.button('Убрать', key=f'rm_{t}'):
+            _bl['tickers'] = [x for x in _bl['tickers'] if x != t]
+            _bl.get('reasons', {}).pop(t, None)
+            _save_bl(_bl)
+            st.success(f'{t} убран из списка')
+            st.rerun()
+else:
+    st.info('Список пуст')
+if _env_bl:
+    st.caption(f'Дополнительно из EXCLUDE_TICKERS в окружении: {", ".join(_env_bl)} '
+               f'(правится только в юните, из дашборда не убирается)')
+st.caption(f"Файл: {BL} | обновлён: {_bl.get('updated', '—')}")

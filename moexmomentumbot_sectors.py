@@ -962,6 +962,22 @@ class MomentumBotMOEX:
             logger.error(traceback.format_exc())
             return None
     
+    def _blacklist(self) -> set:
+        """[BLACKLIST] событийные бумаги: env EXCLUDE_TICKERS + JSON (правится из дашборда).
+        Читается при каждом вызове — изменения применяются без рестарта бота."""
+        bl = {t.strip().upper() for t in os.getenv('EXCLUDE_TICKERS', '').split(',') if t.strip()}
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            'moexmomentumbot_sectors_blacklist.json')
+        try:
+            with open(path, encoding='utf-8') as f:
+                data = json.load(f)
+            bl |= {str(t).strip().upper() for t in data.get('tickers', []) if str(t).strip()}
+        except FileNotFoundError:
+            pass
+        except Exception as e:
+            logger.warning(f"Чёрный список не читается: {e}")
+        return bl
+
     def analyze_assets(self) -> List[AssetData]:
         """
         Анализ активов с секторным отбором
@@ -1015,6 +1031,12 @@ class MomentumBotMOEX:
             symbol = asset_info['symbol']
             
             if symbol == self.benchmark_symbol:
+                continue
+                
+            # [BLACKLIST] ручной список событийных бумаг, читается каждый цикл
+            if symbol in self._blacklist():
+                filter_stats['blacklisted'] = filter_stats.get('blacklisted', 0) + 1
+                logger.info(f"🚫 {symbol}: в чёрном списке, пропуск")
                 continue
                 
             filter_stats['total'] += 1
