@@ -1,0 +1,7 @@
+Читаю базу: /home/kalian/moexbot/futoi.db
+Загружено строк: 219354
+После фильтра первого эшелона и будних дней: 65359 строк
+Тикеров в анализе: 65
+Сохранено: /home/kalian/moexbot/streak_first_echelon_per_ticker_v1.csv
+Сохранено: /home/kalian/moexbot/streak_first_echelon_summary_v1.csv
+Готово. База данных не изменялась.

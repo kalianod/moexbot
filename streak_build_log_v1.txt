@@ -1,0 +1,11 @@
+Читаю базу: /home/kalian/moexbot/futoi.db
+Загружено строк: 219102
+Уникальных secid: 256
+После фильтра будних дней и исключения индексов/ETF: 201408 строк
+Сигнальных тикеров: 253
+Сформировано событий: 88192
+Сохранено: /home/kalian/moexbot/streak_events_v1.csv
+Сохранено: /home/kalian/moexbot/streak_summary_by_streak_v1.csv
+Сохранено: /home/kalian/moexbot/streak_summary_strong_v1.csv
+Сохранено: /home/kalian/moexbot/streak_liquidity_distribution_v1.csv
+Готово. Файлы созданы, база не изменялась.

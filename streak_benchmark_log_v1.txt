@@ -1,0 +1,11 @@
+Читаю базу: /home/kalian/moexbot/futoi.db
+Загружено строк: 219354
+После фильтра будних дней и исключения индексов/ETF: 201659 строк
+Дат в контрольном пуле до фильтра: 1293; после фильтра: 1104
+Контрольный пул: 182224 строк
+Ячеек матчед-бенчмарка: 9936
+Событий с валидным бенчмарком: 186017
+Сохранено: /home/kalian/moexbot/streak_benchmark_events_v1.csv
+Сохранено: /home/kalian/moexbot/streak_daily_excess_v1.csv
+Сохранено: /home/kalian/moexbot/streak_benchmark_summary_v1.csv
+Готово. База данных не изменялась.
