@@ -108,8 +108,13 @@ def date_bounds(db_path, symbol):
 def _load_fiz(db_path, symbol, start_date, end_date, clgroup):
     conn = sqlite3.connect(str(db_path))
     try:
+        # [NEW 2026-12-07f] sess_id / trade_session_date — только если есть в схеме
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(futoi_data)")}
+        extra = [c for c in ('sess_id', 'trade_session_date') if c in cols]
+        sel = ', '.join(['tradedate', 'tradetime', 'pos_long', 'pos_short',
+                         'pos_long_num', 'pos_short_num'] + extra)
         return pd.read_sql_query(
-            """SELECT tradedate, tradetime, pos_long, pos_short, pos_long_num, pos_short_num
+            f"""SELECT {sel}
                  FROM futoi_data
                 WHERE symbol=? AND clgroup=? AND tradedate BETWEEN ? AND ?
                 ORDER BY tradedate, tradetime""",
@@ -156,6 +161,10 @@ def assign_sessions(dt, mode='day', session_starts=(7, 10, 19), gap_minutes=45):
 
 def session_label(sid):
     sid = str(sid)
+    # [NEW 2026-12-07f] Ключ реальной сессии MOEX
+    if '#M' in sid:
+        _d, _s = sid.split('#M')
+        return f'{_d[5:]} · сессия {_s}'
     if '#H' in sid:
         d, h = sid.split('#H')
         h = int(h)
@@ -167,7 +176,12 @@ def session_label(sid):
 
 
 def session_span(g):
-    return f"{g['dt'].iloc[0]:%H:%M}–{g['dt'].iloc[-1]:%H:%M}"
+    a, b = g['dt'].iloc[0], g['dt'].iloc[-1]
+    # [FIX 2026-12-07i] Многодневная сессия MOEX: даты обязательны,
+    # иначе окно '10:00–19:05' выдаёт трое суток за одни.
+    if a.date() != b.date():
+        return f"{a:%d.%m %H:%M}→{b:%d.%m %H:%M}"
+    return f"{a:%H:%M}–{b:%H:%M}"
 
 
 # ---------------------------------------------------------------- расчёт
@@ -202,7 +216,17 @@ def compute_flows(df, reset_mode='day', session_starts=(7, 10, 19), gap_minutes=
     # [NEW 2026-12-07 OI] Суммарный OI группы в контрактах
     d['oi_total'] = d['pos_long'] + d['short_mag']
 
-    d['session_id'] = assign_sessions(d['dt'], reset_mode, session_starts, gap_minutes)
+    # [NEW 2026-12-07f] Режим 'moex': сброс по trade_session_date + sess_id.
+    # Проверено: бары 12-05 и 12-06 относятся к сессии 12-07 (sess_id 7706).
+    if reset_mode == 'moex' and 'sess_id' in d.columns \
+            and 'trade_session_date' in d.columns \
+            and d['sess_id'].notna().any() and d['trade_session_date'].notna().any():
+        _tsd = d['trade_session_date'].astype(str).str.slice(0, 10)
+        d['session_id'] = _tsd + '#M' + d['sess_id'].astype(str)
+    else:
+        d['session_id'] = assign_sessions(
+            d['dt'], 'day' if reset_mode == 'moex' else reset_mode,
+            session_starts, gap_minutes)
     g = d.groupby('session_id', sort=False)
 
     d['d_long'] = g['pos_long'].diff().fillna(0.0)
@@ -453,7 +477,7 @@ CSS += """
 """
 
 
-def kpi_html(d, symbol):
+def kpi_html(d, symbol, meta=None):
     last_sid = d['session_id'].iloc[-1]
     g = d[d['session_id'] == last_sid]
     cards = [
@@ -465,24 +489,35 @@ def kpi_html(d, symbol):
         ('Шорты · нетто', g['sell_net_cum'].iloc[-1], NET_C, 'sell'),
     ]
     html = [
-        '<div style="margin:6px 0 10px 0">',
+        '<div style="margin:0;padding:9px 13px 10px;border-radius:12px 12px 0 0;'
+        'background:#111925;border:1px solid #1C2836;border-bottom:none">',
         '<div style="height:3px;border-radius:2px;background:linear-gradient('
         '90deg,#00E58C 0%,#39A0FF 42%,#B06CFF 70%,#FF2E63 100%)"></div>',
         '<div style="display:flex;justify-content:space-between;align-items:baseline;'
         'margin-top:10px;flex-wrap:wrap;gap:8px">',
         '<div style="font-size:16px;font-weight:700;color:#E8F0F7;'
         'letter-spacing:.04em">НАКОПИТЕЛЬНЫЙ ПОТОК ФИЗЛИЦ</div>',
-        f'<div style="font-size:11.5px;color:#7E93A8">{symbol} · '
-        f'{session_label(last_sid)} · {session_span(g)} · {len(g)} баров</div>',
+        f'<div style="font-size:11.5px;color:#9FB0C2;text-align:right">{symbol} · '
+        f'{session_label(last_sid)} · {session_span(g)} · {len(g)} баров'
+        + (f'<br>{meta}' if meta else '') + '</div>',
         '</div></div>',
-        '<div style="display:grid;gap:10px;margin-bottom:12px;'
+        '<div style="display:grid;gap:10px;margin-bottom:10px;'
+        'padding:0 13px 12px;background:#111925;border:1px solid #1C2836;'
+        'border-top:none;border-radius:0 0 12px 12px;'
         'grid-template-columns:repeat(auto-fit,minmax(158px,1fr))">']
     for label, val, color, _k in cards:
+        # [NEW 2026-12-07g] Полностью инлайновые стили: не зависим от того,
+        # применился ли внедрённый <style>, и читаемы на любой теме app.py.
         html.append(
-            f'<div class="fiz-card" style="border-left:3px solid {color}">'
-            f'<div class="fiz-k">{label}</div>'
-            f'<div class="fiz-v" style="color:{color}">{_num(val, True)}</div>'
-            f'<div class="fiz-s">контрактов за сессию</div></div>')
+            '<div style="background:#0C121B;border:1px solid #1C2836;'
+            f'border-left:3px solid {color};border-radius:10px;padding:9px 11px">'
+            '<div style="font-size:10.5px;letter-spacing:.09em;text-transform:'
+            f'uppercase;color:#8FA3B8">{label}</div>'
+            f'<div style="font-size:22px;font-weight:700;line-height:1.25;'
+            f'margin-top:3px;font-variant-numeric:tabular-nums;color:{color}">'
+            f'{_num(val, True)}</div>'
+            '<div style="font-size:10.5px;color:#6B7F94">контрактов за сессию</div>'
+            '</div>')
     html.append('</div>')
     return ''.join(html)
 
@@ -768,13 +803,15 @@ def _st_card(key):
 def page_header_html(symbol, start, end, clgroup, reset_word, bars):
     """Шапка страницы — точно как в fiz_preview.html."""
     return (
-        '<div style="margin:2px 0 12px">'
+        '<div style="margin:0 0 6px;padding:10px 13px;border-radius:12px;'
+        'background:linear-gradient(160deg,#111925 0%,#0C121B 100%);'
+        'border:1px solid #1C2836">'
         '<div style="height:3px;border-radius:2px;background:linear-gradient('
         '90deg,#00E58C 0%,#39A0FF 42%,#B06CFF 70%,#FF2E63 100%)"></div>'
-        '<div style="font-size:19px;font-weight:700;color:#E8F0F7;'
-        'letter-spacing:.01em;margin-top:11px">Физлица · накопительный поток · '
+        '<div style="font-size:17px;font-weight:700;color:#E8F0F7;'
+        'letter-spacing:.01em;margin-top:9px">Физлица · накопительный поток · '
         + str(symbol) + '</div>'
-        '<div style="font-size:12.5px;color:#7E93A8;margin-top:4px">'
+        '<div style="font-size:12px;color:#9FB0C2;margin-top:3px">'
         + f'{start} — {end} · clgroup={clgroup} · сброс с начала {reset_word} · '
         + f'{bars} баров · сформировано {datetime.now():%d.%m.%Y %H:%M}'
         + '</div></div>')
@@ -840,7 +877,7 @@ def render_fiz_cumulative(symbol=None, start_date=None, end_date=None,
         ss['_fiz_css'] = True
 
     st.markdown(
-        '<div style="height:2px;border-radius:2px;margin:18px 0 10px;'
+        '<div style="height:2px;border-radius:2px;margin:0 0 6px;'
         'background:linear-gradient(90deg,#00E58C,#39A0FF,#B06CFF,#FF2E63)"></div>',
         unsafe_allow_html=True)
 
@@ -855,10 +892,8 @@ def render_fiz_cumulative(symbol=None, start_date=None, end_date=None,
         st.info('В futoi_data пока нет данных — гистограммы FIZ появятся после сбора.')
         return
 
-    try:
-        box = st.container(border=True)
-    except TypeError:
-        box = st.container()
+    # [NEW 2026-12-07g] Настройки убраны в hide-панель (свёрнута по умолчанию)
+    box = st.expander('⚙️ Настройки гистограмм физлиц', expanded=False)
 
     with box:
         r1 = st.columns([1.15, 1.15, 1.0, 1.0, 0.85])
@@ -875,7 +910,7 @@ def render_fiz_cumulative(symbol=None, start_date=None, end_date=None,
                                        key='fiz_ctl_symbol')
         with r1[1]:
             reset_label = st.selectbox('Сброс накопления',
-                                       ['День', 'Сессия', 'Разрыв'],
+                                       ['День', 'Сессия', 'Разрыв', 'Сессия MOEX'],
                                        key='fiz_ctl_reset')
         with r1[2]:
             flow_label = st.selectbox('Режим', ['Накопительно', 'По барам'],
@@ -889,9 +924,11 @@ def render_fiz_cumulative(symbol=None, start_date=None, end_date=None,
             if st.button('Сброс вида', key='fiz_ctl_reset_btn', on_click=_reset_cb):
                 pass
 
-        reset_mode = {'День': 'day', 'Сессия': 'session', 'Разрыв': 'gap'}[reset_label]
+        reset_mode = {'День': 'day', 'Сессия': 'session', 'Разрыв': 'gap',
+                      'Сессия MOEX': 'moex'}[reset_label]
         cumulative = flow_label == 'Накопительно'
-        reset_word = {'day': 'дня', 'session': 'сессии', 'gap': 'сессии'}[reset_mode]
+        reset_word = {'day': 'дня', 'session': 'сессии', 'gap': 'сессии',
+                      'moex': 'сессии'}[reset_mode]
 
         r2 = st.columns([1.5, 1.1, 0.8, 0.8, 0.8, 0.9])
         session_starts, gap_minutes = (7, 10, 19), 45
@@ -903,6 +940,12 @@ def render_fiz_cumulative(symbol=None, start_date=None, end_date=None,
             elif reset_mode == 'gap':
                 gap_minutes = st.slider('Разрыв, мин', 10, 180, 45, 5,
                                         key='fiz_ctl_gap')
+            elif reset_mode == 'moex':
+                st.markdown(
+                    '<div style="font-size:11px;color:#7E93A8;padding-top:18px">'
+                    'Границы из MOEX: trade_session_date + sess_id. Выходные '
+                    'относятся к ближайшей торговой сессии.</div>',
+                    unsafe_allow_html=True)
             else:
                 st.markdown(
                     '<div style="font-size:11px;color:#7E93A8;padding-top:18px">'
@@ -1005,11 +1048,15 @@ def render_fiz_cumulative(symbol=None, start_date=None, end_date=None,
         st.info('Данные не удалось разобрать по времени (tradedate/tradetime).')
         return
 
-    # [NEW 2026-12-07e] Шапка страницы из HTML-отчёта
-    st.markdown(page_header_html(sym_val, s, e, grp_val, reset_word_eff, len(d)),
-                unsafe_allow_html=True)
+    # [NEW 2026-12-07f] Одна шапка вместо двух: период и режим уходят в KPI-строку
     if show_kpi:
-        st.markdown(kpi_html(d, sym_val), unsafe_allow_html=True)
+        st.markdown(kpi_html(d, sym_val,
+                             meta=f'{s} — {e} · clgroup={grp_val} · '
+                                  f'сброс с начала {reset_word_eff}'),
+                    unsafe_allow_html=True)
+    else:
+        st.markdown(page_header_html(sym_val, s, e, grp_val, reset_word_eff, len(d)),
+                    unsafe_allow_html=True)
 
     figs = []
     panels = [('buy', flags['buy_plus'], flags['buy_minus'], 'ЛОНГИ'),
@@ -1086,7 +1133,8 @@ def main():
     ap.add_argument('--start', default=None)
     ap.add_argument('--end', default=None)
     ap.add_argument('--clgroup', default='FIZ')
-    ap.add_argument('--mode', default='day', choices=['day', 'session', 'gap'])
+    ap.add_argument('--mode', default='day',
+                    choices=['day', 'session', 'gap', 'moex'])
     ap.add_argument('--html', default='fiz_preview.html')
     ap.add_argument('--style', default='studio', choices=['studio', 'terminal'])
     ap.add_argument('--agg', default='bar', choices=['bar', 'day'])
@@ -1118,17 +1166,17 @@ def main():
         return 1
 
     ok_all = True
-    for mode in (['day', 'session', 'gap'] if a.self_test else [a.mode]):
+    for mode in (['day', 'session', 'gap', 'moex'] if a.self_test else [a.mode]):
         d = compute_flows(raw, mode)
         s = session_summary(d)
         print('\n' + '-' * 78)
         print(f'РЕЖИМ СБРОСА: {mode}   сессий: {len(s)}   баров: {len(d)}')
         print('-' * 78)
-        print(f"{'сессия':<18}{'окно':<14}{'бар':>5}"
+        print(f"{'сессия':<24}{'окно':<24}{'бар':>5}"
               f"{'L+':>10}{'L-':>10}{'L净额':>10}"
               f"{'S+':>10}{'S-':>10}{'S净额':>10}".replace('净额', 'нетто'))
         for _, r in s.iterrows():
-            print(f"{r['session']:<18}{r['span']:<14}{int(r['bars']):>5}"
+            print(f"{r['session']:<24}{r['span']:<24}{int(r['bars']):>5}"
                   f"{_num(r['buy_open'], True):>10}{_num(r['buy_close'], True):>10}"
                   f"{_num(r['buy_net'], True):>10}"
                   f"{_num(r['sell_open'], True):>10}{_num(r['sell_close'], True):>10}"
@@ -1140,7 +1188,7 @@ def main():
 
     d = compute_flows(raw, a.mode)
     # [FIX 2026-12-07b] Русское слово вместо сырого 'day'/'session'/'gap'
-    rw = {'day': 'дня', 'session': 'сессии', 'gap': 'сессии'}[a.mode]
+    rw = {'day': 'дня', 'session': 'сессии', 'gap': 'сессии', 'moex': 'сессии'}[a.mode]
     headers = None
     pc = bool(a.period_cum) and a.agg == 'day'
     if pc:

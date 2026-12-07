@@ -1022,13 +1022,29 @@ else:
         st.plotly_chart(fig, width="stretch", config={"displayModeBar": True})
         
         if annotation_count[0] > 0:
-            st.info(f"💡 Показано аннотаций: {annotation_count[0]}")
+            pass  # [FIX 2026-12-07h] баннер убран по запросу; тело if сохранено
 
         if concentration_count[0] > 0:
             st.info(f"🎯 Обнаружено концентраций (мало счетов, много контрактов): {concentration_count[0]}")
 
         if yur_signal_count[0] > 0:
             st.info(f"🏦 Сигналов юрлиц (доля >50% + много контрактов): {yur_signal_count[0]}")
+
+# === FIZ CUMULATIVE BLOCK ===
+# Накопительные гистограммы физлиц: buy+/buy- и отдельная панель sell+/sell-.
+# Управление берётся из существующих show_fiz_buy_plus / show_fiz_buy_minus /
+# show_fiz_sell_plus / show_fiz_sell_minus. Существующий код не изменяется.
+try:
+    import streamlit as _fiz_st
+except Exception:
+    _fiz_st = None
+try:
+    import fiz_cumulative as _fiz
+    _fiz.render_fiz_cumulative()
+except Exception as _fiz_err:
+    if _fiz_st is not None:
+        _fiz_st.warning(f"Накопительные гистограммы FIZ недоступны: {_fiz_err}")
+# === /FIZ CUMULATIVE BLOCK ===
 
 # ==================== ЭКСПОРТ CSV (В САМОМ НИЗУ, 1 КЛИК) ====================
 if not hide_export and (not df_fiz.empty or not df_yur.empty):
@@ -1053,19 +1069,3 @@ if not hide_export and (not df_fiz.empty or not df_yur.empty):
             mime="text/csv",
             width="stretch"
         )
-
-# === FIZ CUMULATIVE BLOCK ===
-# Накопительные гистограммы физлиц: buy+/buy- и отдельная панель sell+/sell-.
-# Управление берётся из существующих show_fiz_buy_plus / show_fiz_buy_minus /
-# show_fiz_sell_plus / show_fiz_sell_minus. Существующий код не изменяется.
-try:
-    import streamlit as _fiz_st
-except Exception:
-    _fiz_st = None
-try:
-    import fiz_cumulative as _fiz
-    _fiz.render_fiz_cumulative()
-except Exception as _fiz_err:
-    if _fiz_st is not None:
-        _fiz_st.warning(f"Накопительные гистограммы FIZ недоступны: {_fiz_err}")
-# === /FIZ CUMULATIVE BLOCK ===
