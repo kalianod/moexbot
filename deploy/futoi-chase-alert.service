@@ -1,0 +1,18 @@
+[Unit]
+Description=FUTOI FIZ Chase Email Alert
+After=network-online.target futoi-collector.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kalian
+WorkingDirectory=/home/kalian/moexbot
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/kalian/moexbot/venv/bin/python /home/kalian/moexbot/fiz_chase_alert.py --daemon --symbols SiZ6,CRZ6 --interval 300
+Restart=always
+RestartSec=30
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

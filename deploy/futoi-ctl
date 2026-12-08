@@ -1,0 +1,50 @@
+#!/bin/bash
+# FUTOI Control Script
+
+case "$1" in
+    start)
+        echo "🚀 Запуск всех сервисов FUTOI..."
+        sudo systemctl start futoi-collector futoi-telegram futoi-dashboard futoi-yur-compute futoi-chase-alert
+        echo "✅ Запущено"
+        ;;
+    stop)
+        echo "⏹️ Остановка всех сервисов FUTOI..."
+        sudo systemctl stop futoi-collector futoi-telegram futoi-dashboard futoi-yur-compute futoi-chase-alert
+        echo "✅ Остановлено"
+        ;;
+    restart)
+        echo "🔄 Перезапуск всех сервисов FUTOI..."
+        sudo systemctl restart futoi-collector futoi-telegram futoi-dashboard futoi-yur-compute futoi-chase-alert
+        echo "✅ Перезапущено"
+        ;;
+    status)
+        echo "📊 Статус сервисов FUTOI:"
+        echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+        sudo systemctl status futoi-collector futoi-telegram futoi-dashboard futoi-yur-compute futoi-chase-alert --no-pager
+        ;;
+    logs)
+        echo "📋 Логи (последние 50 строк):"
+        echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+        if [ "$2" == "yur" ] || [ "$2" == "yur-compute" ]; then
+            sudo journalctl -u futoi-yur-compute -n 50 --no-pager
+        elif [ "$2" == "chase" ] || [ "$2" == "chase-alert" ]; then
+            sudo journalctl -u futoi-chase-alert -n 50 --no-pager
+        else
+            sudo journalctl -u futoi-$2 -n 50 --no-pager
+        fi
+        ;;
+    *)
+        echo "Использование: futoi-ctl {start|stop|restart|status|logs [service]}"
+        echo ""
+        echo "Примеры:"
+        echo "  futoi-ctl start          - Запустить все сервисы (включая YUR-демон)"
+        echo "  futoi-ctl stop           - Остановить все сервисы"
+        echo "  futoi-ctl restart        - Перезапустить все сервисы"
+        echo "  futoi-ctl status         - Показать статус"
+        echo "  futoi-ctl logs collector - Логи сборщика данных"
+        echo "  futoi-ctl logs telegram  - Логи Telegram-бота"
+        echo "  futoi-ctl logs dashboard - Логи дашборда"
+        echo "  futoi-ctl logs yur       - Логи YUR-демона"
+        echo "  futoi-ctl logs chase     - Логи почтовых оповещений FIZ"
+        ;;
+esac
