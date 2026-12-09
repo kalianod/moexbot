@@ -106,6 +106,42 @@ if alerts is not None and len(alerts):
     st.subheader('Срочные алерты')
     st.dataframe(alerts, use_container_width=True)
 
+# ---------- Кандидаты (ранкинг из состояния бота) ----------
+st.subheader('🎯 Кандидаты — из чего выбирал бот')
+_rk = state.get('asset_ranking') or []
+if not _rk:
+    st.info('Ранкинг не сохранён в состоянии. Нужен завершённый цикл бота с правкой RANK-SAVE.')
+else:
+    def _as_bool(v):
+        # в state булевы лежат строками: json.dump(default=str) сериализует numpy.bool_
+        return v if isinstance(v, bool) else str(v).strip().lower() == 'true'
+    _held = {r['symbol'] for r in rows}
+    _rr = []
+    for a_ in _rk:
+        _sma = _as_bool(a_.get('sma_signal'))
+        _abs = float(a_.get('absolute_momentum') or 0)
+        _rr.append({'#': a_.get('rank', 0), 'Символ': a_.get('symbol', ''),
+                    'comb %': float(a_.get('combined_momentum') or 0),
+                    '12M лаг %': float(a_.get('momentum_12m') or 0),
+                    '12M абс %': _abs, 'SMA10>30': _sma,
+                    'Вход': (_abs > 0 and _sma),
+                    'В портфеле': a_.get('symbol') in _held})
+    _df = pd.DataFrame(_rr)
+    _c1, _c2, _c3 = st.columns(3)
+    _c1.metric('Кандидатов', len(_df))
+    _c2.metric('Условий входа выполнено', int(_df['Вход'].sum()))
+    _c3.metric('Отсеяно по SMA', int((~_df['SMA10>30']).sum()))
+    st.caption('Фильтр отбора: 12M лаговый ≥ 5%. Вход: абсолютный 12M > 0 И SMA10 > SMA30. '
+               'Разница между этими условиями и есть причина, по почему из 15 кандидатов '
+               'в портфель попали только 2.')
+    st.dataframe(_df, use_container_width=True,
+                 column_config={'comb %': st.column_config.NumberColumn(format='%+.1f'),
+                                '12M лаг %': st.column_config.NumberColumn(format='%+.1f'),
+                                '12M абс %': st.column_config.NumberColumn(format='%+.1f'),
+                                'SMA10>30': st.column_config.CheckboxColumn(),
+                                'Вход': st.column_config.CheckboxColumn(),
+                                'В портфеле': st.column_config.CheckboxColumn()})
+
 st.subheader('🚫 Чёрный список')
 st.warning('Не подключён. В коде momentumbot_crypto нет чтения чёрного списка — '
            'это правка логики отбора (фаза 2). Поле ввода намеренно не показано, '
