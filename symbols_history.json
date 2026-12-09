@@ -156,5 +156,82 @@
       "db_records_deleted": 46099,
       "errors": []
     }
+  },
+  {
+    "timestamp": "2026-12-09T06:42:04.659668",
+    "action": "REMOVE",
+    "symbol": "BRX6",
+    "details": {
+      "clean_db": true,
+      "files_changed": 13,
+      "db_records_deleted": 27286,
+      "errors": []
+    }
+  },
+  {
+    "timestamp": "2026-12-09T06:44:42.619645",
+    "action": "ADD_REJECTED",
+    "symbol": "BRF",
+    "details": {
+      "reason": "Ошибка ISS: HTTPSConnectionPool(host='iss.moex.com', port=443): Max retries exceeded with url: /iss/engines/futures/markets/forts/securities.json?q=BRF&iss.meta=off&iss.only=securities (Caused by SSLError(SSLCert"
+    }
+  },
+  {
+    "timestamp": "2026-12-09T06:44:49.297150",
+    "action": "ADD_REJECTED",
+    "symbol": "BRF7",
+    "details": {
+      "reason": "Ошибка ISS: HTTPSConnectionPool(host='iss.moex.com', port=443): Max retries exceeded with url: /iss/engines/futures/markets/forts/securities.json?q=BRF7&iss.meta=off&iss.only=securities (Caused by SSLError(SSLCer"
+    }
+  },
+  {
+    "timestamp": "2026-12-09T06:46:23.741121",
+    "action": "ADD_REJECTED",
+    "symbol": "BRF7",
+    "details": {
+      "reason": "Ошибка ISS: HTTPSConnectionPool(host='iss.moex.com', port=443): Max retries exceeded with url: /iss/engines/futures/markets/forts/securities.json?q=BRF7&iss.meta=off&iss.only=securities (Caused by SSLError(SSLCer"
+    }
+  },
+  {
+    "timestamp": "2026-12-09T06:57:42.161437",
+    "action": "ADD_REJECTED",
+    "symbol": "BRF7",
+    "details": {
+      "reason": "Ошибка ISS: HTTPSConnectionPool(host='iss.moex.com', port=443): Max retries exceeded with url: /iss/engines/futures/markets/forts/securities.json?q=BRF7&iss.meta=off&iss.only=securities (Caused by SSLError(SSLCer"
+    }
+  },
+  {
+    "timestamp": "2026-12-09T06:58:44.367433",
+    "action": "ADD_REJECTED",
+    "symbol": "BRF7",
+    "details": {
+      "reason": "Ошибка ISS: HTTPSConnectionPool(host='iss.moex.com', port=443): Max retries exceeded with url: /iss/engines/futures/markets/forts/securities.json?q=BRF7&iss.meta=off&iss.only=securities (Caused by SSLError(SSLCer"
+    }
+  },
+  {
+    "timestamp": "2026-12-09T06:58:56.836883",
+    "action": "ADD_REJECTED",
+    "symbol": "BRF7",
+    "details": {
+      "reason": "Ошибка ISS: HTTPSConnectionPool(host='iss.moex.com', port=443): Max retries exceeded with url: /iss/engines/futures/markets/forts/securities.json?q=BRF7&iss.meta=off&iss.only=securities (Caused by SSLError(SSLCer"
+    }
+  },
+  {
+    "timestamp": "2026-12-09T07:00:13.865913",
+    "action": "ADD_REJECTED",
+    "symbol": "BRF7",
+    "details": {
+      "reason": "Ошибка ISS: HTTPSConnectionPool(host='iss.moex.com', port=443): Max retries exceeded with url: /iss/engines/futures/markets/forts/securities.json?q=BRF7&iss.meta=off&iss.only=securities (Caused by SSLError(SSLCer"
+    }
+  },
+  {
+    "timestamp": "2026-12-09T07:16:00.072092",
+    "action": "ADD_DRYRUN",
+    "symbol": "BRF7",
+    "details": {
+      "backfill_days": 5,
+      "files_changed": 12,
+      "errors": []
+    }
   }
 ]
