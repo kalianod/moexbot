@@ -233,5 +233,16 @@
       "files_changed": 12,
       "errors": []
     }
+  },
+  {
+    "timestamp": "2026-12-09T15:48:10.106814",
+    "action": "ADD",
+    "symbol": "BRF7",
+    "details": {
+      "backfill_days": 5,
+      "files_changed": 12,
+      "errors": [],
+      "note": "backfill выполнен отдельно после прерывания"
+    }
   }
 ]
