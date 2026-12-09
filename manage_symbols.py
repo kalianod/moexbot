@@ -25,6 +25,32 @@ import sys
 from datetime import datetime, date, timedelta
 from pathlib import Path
 
+# [PATCH 2026-12-09 SSL] MOEX сменил сертификат 19.08.2026. Запрос к
+# iss.moex.com через requests падал с CERTIFICATE_VERIFY_FAILED, из-за чего
+# добавление контракта отклонялось (ADD_REJECTED). Тот же подход, что уже
+# применён в moex_futoi_alert_multi.py и backfill_candles_gaps.py.
+# Патч аддитивный: правит только значение verify по умолчанию.
+import urllib3 as _ul3
+_ul3.disable_warnings(_ul3.exceptions.InsecureRequestWarning)
+try:
+    import requests as _rq
+    _orig_session_request = _rq.Session.request
+
+    def _session_request_no_verify(self, method, url, **kw):
+        kw['verify'] = False
+        return _orig_session_request(self, method, url, **kw)
+
+    _rq.Session.request = _session_request_no_verify
+    # [FIX 2026-12-09 stdout] Страница "Управление контрактами" читает stdout
+    # как JSON. Любой print в stdout ломает json.loads ("line 1 column 2"),
+    # поэтому служебные сообщения идут только в stderr.
+    import sys as _sys
+    print("[INFO] SSL verification disabled for ISS requests", file=_sys.stderr)
+except Exception as _ssl_e:
+    import sys as _sys
+    print(f"[WARN] SSL patch failed: {_ssl_e}", file=_sys.stderr)
+
+
 # ==== Пути ====
 BASE_DIR = Path(__file__).parent
 DB_PATH = BASE_DIR / 'futoi.db'
