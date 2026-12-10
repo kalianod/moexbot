@@ -142,6 +142,33 @@ else:
                                 'Вход': st.column_config.CheckboxColumn(),
                                 'В портфеле': st.column_config.CheckboxColumn()})
 
+st.subheader('🧾 Последние сигналы — почему бот так решил')
+_hist = state.get('signal_history') or []
+if not _hist:
+    st.info('История сигналов пуста.')
+else:
+    def _sig_msk(v):
+        try:
+            dt = datetime.fromisoformat(str(v).replace('Z', '+00:00'))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt.astimezone(MSK).strftime('%d.%m %H:%M')
+        except Exception:
+            return str(v)[:16]
+    _sr = []
+    for s_ in _hist[-15:][::-1]:
+        _pp = s_.get('profit_percent')
+        _sr.append({'Время МСК': _sig_msk(s_.get('timestamp')),
+                    'Действие': s_.get('action', ''), 'Символ': s_.get('symbol', ''),
+                    'Цена': float(s_.get('price') or 0),
+                    'P&L %': (float(_pp) if _pp is not None else None),
+                    'Причина': s_.get('reason', '')})
+    st.dataframe(pd.DataFrame(_sr), use_container_width=True,
+                 column_config={'Цена': st.column_config.NumberColumn(format='%.6g'),
+                                'P&L %': st.column_config.NumberColumn(format='%+.2f')})
+    st.caption('Время переведено из naive-UTC (сервер Etc/UTC) в МСК явно. '
+               'Причины пишет сам бот: Entry Criteria Met / Exit: AbsMom or Death Cross / Rotation.')
+
 st.subheader('🚫 Чёрный список')
 st.warning('Не подключён. В коде momentumbot_crypto нет чтения чёрного списка — '
            'это правка логики отбора (фаза 2). Поле ввода намеренно не показано, '
