@@ -46,7 +46,8 @@ for sym in SYMS:
         bars.append(dict(t=r.begin, day=day, o=float(r.open), h=float(r.high), l=float(r.low),
                          c=float(r.close), v=int(r.volume or 0),
                          cl=float(t.cl) if t is not None and pd.notna(t.cl) else None,
-                         cs=float(t.cs) if t is not None and pd.notna(t.cs) else None))
+                         cs=float(t.cs) if t is not None and pd.notna(t.cs) else None,
+                         oi=float(t.d_oi) if t is not None and pd.notna(t.d_oi) else 0.0))
         i = len(bars) - 1
         if r.begin in wfg:
             for w in wfg[r.begin].itertuples(index=False):
@@ -122,7 +123,7 @@ h1{margin:8px 0 4px;font-size:clamp(22px,3vw,34px);font-weight:900;letter-spacin
 body.wide .wrap{grid-template-columns:1fr}body.wide aside{display:none}
 .card{background:linear-gradient(165deg,var(--ov),var(--sf));border:1px solid var(--ln);border-radius:14px}
 .cscroll{overflow-x:auto;overflow-y:hidden}
-#chart{height:1200px;width:100%;min-width:320px}
+#chart{height:1400px;width:100%;min-width:320px}
 .p{padding:14px;position:sticky;top:14px;max-height:calc(100vh - 28px);overflow:auto}
 h3{margin:0 0 9px;font:800 11px/1 'JetBrains Mono',monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--sig)}
 .c{margin-bottom:10px}.c label{display:flex;justify-content:space-between;font-size:12.5px;color:var(--dim);font-weight:600;margin-bottom:4px}
@@ -154,7 +155,7 @@ td{padding:9px 10px;border-bottom:1px solid var(--ln);vertical-align:top}
 .mono{font-family:'JetBrains Mono',monospace;font-size:12px}
 .tblw{margin:0 20px;max-width:1660px;overflow-x:auto;padding:4px 14px 14px}
 .note{margin:14px 20px 30px;color:var(--dim);font-size:12.5px;max-width:1100px}
-@media(max-width:1000px){.wrap{grid-template-columns:1fr}.p{position:static;max-height:none}#chart{height:760px}}
+@media(max-width:1000px){.wrap{grid-template-columns:1fr}.p{position:static;max-height:none}#chart{height:860px}}
 </style></head><body>
 <nav class="appnav"><span class="brand">📊 Trubin November</span><span class="appitem">app</span><span class="appitem">📊 Таблица FIZ YUR</span><span class="appitem">🛡️ Хедж сигналы</span><span class="appitem">🤖 Trading Bot</span><span class="appitem">📖 FAQ</span><span class="appitem">🧩 Straddle Grid</span><span class="appitem">📈 Squeeze Bot</span><span class="appitem">🔧 Управление контрактами</span><span class="appitem">📊 VolumeAnalyze</span><span class="appitem">📈 moexmomentumbot sectors</span><span class="appitem">₿ momentumbot crypto</span><span class="appitem on">📈 Trubin November</span><span class="sp"></span><a href="#chartsec">График</a><a href="#dayssec">Дни</a><a href="#legendsec">Легенда</a></nav>
 <header><div class="k">MOEX · реальные данные futoi.db · __RT__</div>
@@ -174,6 +175,7 @@ td{padding:9px 10px;border-bottom:1px solid var(--ln);vertical-align:top}
 <div class="c"><label>Насыщенность <b id="lop">0.82</b></label><input type="range" id="op" min="0.15" max="1" step="0.01" value="0.82"></div>
 <div class="c"><label>Объём, % <b id="lvol">4</b></label><input type="range" id="vol" min="0" max="30" value="4"></div>
 <div class="c"><label>Накопление, % <b id="lacc">10</b></label><input type="range" id="acc" min="0" max="30" value="10"></div>
+<div class="c"><label>OTC, % <b id="lotc">12</b></label><input type="range" id="otc" min="0" max="30" value="12"></div>
 <div class="c"><label>Меток на день, не более <b id="ltop">6</b></label><input type="range" id="top" min="1" max="30" value="6"></div>
 <div class="c"><label>Порог заметности (набор/объём) <b id="lvis">0.50</b></label><input type="range" id="vis" min="0" max="0.9" step="0.05" value="0.5"></div>
 <label class="sw">Сетка<input type="checkbox" id="grid" checked><span class="tr"></span></label>
@@ -205,7 +207,7 @@ function rngOf(B){let lo=Infinity,hi=-Infinity;for(const b of B){if(b.l<lo)lo=b.
 const rgba=(h,a)=>{const n=parseInt(h.slice(1),16);return`rgba(${n>>16&255},${n>>8&255},${n&255},${a})`};
 const nf=n=>Number(n).toLocaleString('ru-RU');
 let SYM='SiZ6';
-const S={w:.6,wk:1.6,op:.82,vol:4,acc:10,sl:60,tp:150,hd:12,mk:'all',grid:1,lbl:1,wide:100,rs:0,fw:0,ev:0,top:6,vis:0.5,d0:null,d1:null,tf:'auto'};
+const S={w:.6,wk:1.6,op:.82,vol:4,acc:10,sl:60,tp:150,hd:12,mk:'all',grid:1,lbl:1,wide:100,rs:0,fw:0,ev:0,top:6,vis:0.5,d0:null,d1:null,tf:'auto',otc:12};
 const CFG={responsive:true,displayModeBar:false,scrollZoom:'cartesian',doubleClick:'reset'};
 let CUR=null;
 function computeView(){
@@ -222,8 +224,8 @@ function computeView(){
   let cur=null,bk=null;
   for(let i=i0;i<=i1;i++){
    const t=b[i],ms=Date.parse(t.t.replace(' ','T')),kk=Math.floor(ms/(tf*60000));
-   if(cur===null||kk!==bk){if(cur)bars.push(cur);cur={t:t.t,day:t.day,o:t.o,h:t.h,l:t.l,c:t.c,v:t.v,cl:t.cl,cs:t.cs};bk=kk;}
-   else{cur.h=Math.max(cur.h,t.h);cur.l=Math.min(cur.l,t.l);cur.c=t.c;cur.v+=t.v;cur.cl=t.cl;cur.cs=t.cs;}
+   if(cur===null||kk!==bk){if(cur)bars.push(cur);cur={t:t.t,day:t.day,o:t.o,h:t.h,l:t.l,c:t.c,v:t.v,cl:t.cl,cs:t.cs,oi:t.oi||0};bk=kk;}
+   else{cur.h=Math.max(cur.h,t.h);cur.l=Math.min(cur.l,t.l);cur.c=t.c;cur.v+=t.v;cur.cl=t.cl;cur.cs=t.cs;cur.oi=(cur.oi||0)+(t.oi||0);}
    imap[i]=bars.length;
   }
   if(cur)bars.push(cur);
@@ -236,9 +238,10 @@ function computeView(){
  const counts={};marks.forEach(m=>counts[m.side]=(counts[m.side]||0)+1);
  CUR={bars:bars,marks:marks,days:days,events:events,counts:counts,nbars:bars.length,tf:tf};
 }
+function defaultRange(){const b=D[SYM].bars;const hi=b[b.length-1].day;const d=new Date(hi+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-6);S.d1=hi;S.d0=d.toISOString().slice(0,10);}
 function refreshRange(){
  const b=D[SYM].bars,lo=b[0].day,hi=b[b.length-1].day;
- [['d0',lo],['d1',hi]].forEach(function(pr){const el=$(pr[0]);el.min=lo;el.max=hi;if(!el.value)el.value=pr[1];});
+ [['d0',lo,S.d0],['d1',hi,S.d1]].forEach(function(pr){const el=$(pr[0]);el.min=lo;el.max=hi;el.value=pr[2]||pr[1];});
 }
 
 const LG=[['Свеча ↑','bull','полигон toself','close ≥ open','—'],['Свеча ↓','bear','полигон toself','close < open','—'],
@@ -251,9 +254,10 @@ const LG=[['Свеча ↑','bull','полигон toself','close ≥ open','—
 ['Вертикаль «Вход»','ent','solid 2.6px','сигнал + 1 бар','—'],['Вертикаль «Выход»','whs','dashdot 2px','вход + удержание','—'],
 ['Горизонталь «Стоп»','bear','dot 1.9px','вход ∓ SL б.п.','—'],['Горизонталь «Тейк»','bull','dot 1.9px','вход ± TP б.п.','—'],
 ['Разделитель дня','cool','dotted 1px','первый бар каждых суток','—'],
-['Накопление ↑/↓','bull','две линии','crowd_cum_long_num / crowd_cum_short_num','—']];
+['Накопление ↑/↓','bull','две линии','crowd_cum_long_num / crowd_cum_short_num','—'],
+ ['Гистограмма OTC','otc','бары |ΔOI|/vol','пороги 2 и 4 пунктиром','—']];
 function tabs(){ $('tabs').innerHTML=Object.keys(D).map(s=>`<button class="tab${s===SYM?' on':''}" data-s="${s}">${s}</button>`).join('');
- Array.prototype.forEach.call(document.querySelectorAll('.tab'),b=>b.onclick=()=>{SYM=b.dataset.s;S.ev=0;computeView();refreshRange();tabs();chips();days();legend();evSel();draw();}); }
+ Array.prototype.forEach.call(document.querySelectorAll('.tab'),b=>b.onclick=()=>{SYM=b.dataset.s;S.ev=0;defaultRange();computeView();refreshRange();tabs();chips();days();legend();evSel();draw();}); }
 function chips(){ const c=CUR.counts;
  $('chips').innerHTML=[['баров',CUR.nbars],['тф',CUR.tf+'м'],['скрытый ↑',c.long],['скрытый ↓',c.short],['юрик ↑',c.yur_long],['юрик ↓',c.yur_short],['OTC',c.otc],['точек сценария',CUR.events.length]].map(x=>`<span class="chip">${x[0]} <b>${nf(x[1])}</b></span>`).join(''); }
 function days(){ $('dgrid').innerHTML=CUR.days.filter(d=>d.crowd||CUR.days.length<=4).map(d=>{
@@ -287,7 +291,7 @@ function draw(){
  [[wu,C.bull],[wd,C.bear]].forEach(([w,col])=>T.push({type:'scatter',mode:'lines',x:w.x,y:w.y,line:{color:col,width:S.wk},hoverinfo:'skip',showlegend:false}));
  [[bu,C.bull],[bd,C.bear]].forEach(([b,col])=>T.push({type:'scatter',mode:'lines',x:b.x,y:b.y,fill:'toself',fillcolor:rgba(col,S.op),line:{color:col,width:1},hoverinfo:'skip',showlegend:false}));
  T.push({type:'scatter',mode:'lines',x:vx,y:B.map(b=>b.c),line:{color:'rgba(0,0,0,0)',width:12},text:ht,hovertemplate:'%{text}<extra></extra>',showlegend:false});
- const vf=S.vol/100,af=S.acc/100;
+ const vf=S.vol/100,af=S.acc/100,of=S.otc/100;
  if(vf>0)T.push({type:'bar',x:vx,y:vy,yaxis:'y2',marker:{color:vc},width:S.w,hoverinfo:'skip',showlegend:false});
  if(af>0){T.push({type:'scatter',mode:'lines',x:ax,y:ay,yaxis:'y3',line:{color:C.bull,width:1.6},connectgaps:false,hoverinfo:'skip',showlegend:false});
   T.push({type:'scatter',mode:'lines',x:ax2,y:ay2,yaxis:'y3',line:{color:C.bear,width:1.6},connectgaps:false,hoverinfo:'skip',showlegend:false});}
@@ -299,6 +303,10 @@ function draw(){
   T.push({type:'scatter',mode:'markers',x:g[k].map(p=>p.x),y:g[k].map(p=>p.y),text:g[k].map(p=>p.t),hovertemplate:'%{text}<extra></extra>',
    marker:{symbol:st[0],color:st[1],size:k==='otc'?8:13,line:{color:'#fff',width:.8}},showlegend:false});});
  const sh=[],an=[]; const e=CUR.events[S.ev];
+ if(of>0){const ov=B.map(b=>Math.abs(b.oi||0)/Math.max(1,b.v));
+  T.push({type:'bar',x:vx,y:ov,yaxis:'y4',marker:{color:ov.map(v=>v>=4?C.bear:v>=2?C.sig:rgba(C.otc,.35))},width:S.w,hovertemplate:'OTC %{y:.2f}<extra></extra>',showlegend:false});
+  sh.push({type:'line',xref:'paper',yref:'y4',x0:0,x1:1,y0:2,y1:2,line:{color:C.sig,width:1,dash:'dot'}});
+  sh.push({type:'line',xref:'paper',yref:'y4',x0:0,x1:1,y0:4,y1:4,line:{color:C.bear,width:1,dash:'dot'}});}
  const showV=S.mk==='all'||S.mk==='v',showH=S.mk==='all'||S.mk==='h';
  d.days.forEach(dd=>{sh.push({type:'line',xref:'x',yref:'paper',x0:dd.i,x1:dd.i,y0:0,y1:1,line:{color:C.cool,width:1,dash:'dot'}});
   if(S.lbl)an.push({x:dd.i,y:1.005,yref:'paper',text:dd.day.slice(5),showarrow:false,font:{size:11,color:C.cool},xanchor:'left'});});
@@ -322,9 +330,10 @@ function draw(){
   margin:{l:10,r:78,t:26,b:34},dragmode:S.drag,hovermode:'closest',shapes:sh,annotations:an,showlegend:false,bargap:.15,
   hoverlabel:{bgcolor:'#121c30',bordercolor:C.ln,font:{family:'JetBrains Mono',size:11,color:C.tx}},
   xaxis:{type:'linear',tickvals:tv,ticktext:tt,showgrid:S.grid,gridcolor:rgba(C.ln,.8),zeroline:false,linecolor:C.ln,rangeslider:{visible:!!S.rs,height:.07}},
-  yaxis:{domain:[vf+af+.03,1],side:'right',tickformat:(hi<100?',.2f':',.0f'),range:[lo-pad,hi+pad],showgrid:S.grid,gridcolor:rgba(C.ln,.7),zeroline:false,linecolor:C.ln},
-  yaxis2:{domain:[af+.015,af+vf],visible:false,fixedrange:true},
-  yaxis3:{domain:[0,af],visible:false,fixedrange:true}},CFG);
+  yaxis:{domain:[of+af+vf+.045,1],side:'right',tickformat:(hi<100?',.2f':',.0f'),range:[lo-pad,hi+pad],showgrid:S.grid,gridcolor:rgba(C.ln,.7),zeroline:false,linecolor:C.ln},
+  yaxis2:{domain:[of+af+.03,of+af+vf],visible:false,fixedrange:true},
+  yaxis3:{domain:[of+.015,of+af],visible:false,fixedrange:true},
+  yaxis4:{domain:[0,of],visible:false,fixedrange:true}},CFG);
 }
 function setWide(){const k=S.wide/100,cw=$('cscroll').clientWidth||$('cscroll').getBoundingClientRect().width;
  $('chart').style.width=Math.max(320,Math.round(cw*k))+'px';Plotly.Plots.resize('chart');}
@@ -332,10 +341,10 @@ function zoom(ax,f){const gd=$('chart'),L=gd.layout&&gd.layout[ax];let r=L&&L.ra
  if(!r)r=gd._fullLayout&&gd._fullLayout[ax]&&gd._fullLayout[ax].range;if(!r)return;
  const a=r[0],b=r[1],c=(a+b)/2,h=(b-a)*f/2,o={};o[ax+'.range']=[c-h,c+h];o[ax+'.autorange']=false;Plotly.relayout(gd,o);}
 function sync(){$('lw').textContent=S.w.toFixed(2);$('lwk').textContent=S.wk.toFixed(1);$('lop').textContent=S.op.toFixed(2);
- $('lvol').textContent=S.vol;$('lacc').textContent=S.acc;$('lsl').textContent=S.sl;$('ltp').textContent=S.tp;$('lhd').textContent=S.hd;$('lwide').textContent=S.wide;$('ltop').textContent=S.top;$('lvis').textContent=S.vis.toFixed(2);}
+ $('lvol').textContent=S.vol;$('lacc').textContent=S.acc;$('lsl').textContent=S.sl;$('ltp').textContent=S.tp;$('lhd').textContent=S.hd;$('lwide').textContent=S.wide;$('ltop').textContent=S.top;$('lvis').textContent=S.vis.toFixed(2);$('lotc').textContent=S.otc;}
 function bind(id,k,int){const el=$(id);if(el.type==='checkbox'){el.checked=!!S[k];el.onchange=()=>{S[k]=el.checked?1:0;draw();};}
  else{el.value=S[k];el.oninput=()=>{S[k]=int?parseInt(el.value,10):parseFloat(el.value);sync();draw();};}}
-['w','wk','op'].forEach(k=>bind(k,k,false));['vol','acc','sl','tp','hd','wide','top'].forEach(k=>bind(k,k,true));
+['w','wk','op'].forEach(k=>bind(k,k,false));['vol','acc','sl','tp','hd','wide','top','otc'].forEach(k=>bind(k,k,true));
 bind('vis','vis',false);
 ['grid','lbl','rs','fw'].forEach(k=>bind(k,k));
 $('mk').onchange=e=>{S.mk=e.target.value;draw()};$('ev').onchange=e=>{S.ev=+e.target.value;draw()};
@@ -357,7 +366,7 @@ $('d0').onchange=e=>{S.d0=e.target.value||null;computeView();chips();days();lege
 $('d1').onchange=e=>{S.d1=e.target.value||null;computeView();chips();days();legend();evSel();draw();};
 $('tf').onchange=e=>{S.tf=e.target.value;computeView();chips();days();legend();evSel();draw();};
 $('allr').onclick=()=>{S.d0=null;S.d1=null;$('d0').value='';$('d1').value='';refreshRange();computeView();chips();days();legend();evSel();draw();};
-computeView();refreshRange();tabs();chips();days();legend();evSel();sync();draw();setWide();
+defaultRange();computeView();refreshRange();tabs();chips();days();legend();evSel();sync();draw();setWide();
 addEventListener('resize',()=>{Plotly.Plots.resize('chart');setWide();});
 </script></body></html>"""
 OUT.write_text(TPL.replace('__DATA__', json.dumps(DATA, ensure_ascii=False))
