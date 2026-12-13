@@ -7,14 +7,16 @@ from pathlib import Path
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent
+import sys
+SYM = sys.argv[1].upper() if len(sys.argv) > 1 else 'SiZ6'
 con = sqlite3.connect(ROOT / 'futoi.db')
 b = pd.read_sql_query("SELECT begin,open,high,low,close,volume FROM candles_cache "
-    "WHERE symbol='SiZ6' AND period='5min' AND begin>='2026-09-01' ORDER BY begin", con).reset_index(drop=True)
-tb = pd.read_sql_query("SELECT bar_ts,d_oi FROM trubin_bars WHERE symbol='SiZ6' AND tradedate>='2026-09-01'", con).set_index('bar_ts')
+    "WHERE symbol=? AND period='5min' AND begin>='2026-09-01' ORDER BY begin", con, params=[SYM]).reset_index(drop=True)
+tb = pd.read_sql_query("SELECT bar_ts,d_oi FROM trubin_bars WHERE symbol=? AND tradedate>='2026-09-01'", con, params=[SYM]).set_index('bar_ts')
 wf = pd.read_sql_query("SELECT bar_ts,side,d_cnt,d_num FROM trubin_whale_flow "
-    "WHERE symbol='SiZ6' AND flag=1 AND tradedate>='2026-09-01'", con)
+    "WHERE symbol=? AND flag=1 AND tradedate>='2026-09-01'", con, params=[SYM])
 dl = pd.read_sql_query("SELECT tradedate,crowd_long,crowd_short,liquidity_case FROM trubin_daily "
-    "WHERE symbol='SiZ6' AND tradedate>='2026-09-01'", con)
+    "WHERE symbol=? AND tradedate>='2026-09-01'", con, params=[SYM])
 b = b.merge(tb, left_on='begin', right_index=True, how='left')
 idx = {t: i for i, t in enumerate(b.begin)}
 bars = [dict(t=r.begin, day=r.begin[:10], o=float(r.open), h=float(r.high), l=float(r.low),
@@ -27,10 +29,11 @@ for i, d in enumerate(b.begin.str[:10]): last[d] = i
 crowd = [dict(i=last[r.tradedate], day=r.tradedate, side='long' if r.crowd_long else 'short', case=r.liquidity_case)
          for r in dl.itertuples(index=False) if (r.crowd_long or r.crowd_short) and r.tradedate in last]
 con.close()
-DATA = dict(bars=bars, marks=marks, crowd=crowd, start=0, cost=4.85, mult=1.0)
+COSTS = {'SiZ6': 4.85, 'CRZ6': 1.57}; MULTS = {'SiZ6': 1.0, 'CRZ6': 1000.0}
+DATA = dict(bars=bars, marks=marks, crowd=crowd, start=0, cost=COSTS[SYM], mult=MULTS[SYM])
 TPL = r'''<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Реплей-тренажёр SiZ6 · сентябрь→</title>
+<title>Реплей-тренажёр __SYM__ · сентябрь→</title>
 <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
 <style>
 :root{--ink:#070b12;--sf:#0d1522;--ov:#121c2d;--ln:#20304a;--tx:#e8f0fb;--dim:#8fa3bd;
@@ -102,9 +105,9 @@ kbd{font:700 11px Inter,sans-serif;background:var(--ov);border:1px solid var(--l
 <span class="appitem">📈 Squeeze Bot</span><span class="appitem">🔧 Управление контрактами</span>
 <span class="appitem">📊 VolumeAnalyze</span><span class="appitem">📈 moexmomentumbot sectors</span>
 <span class="appitem">₿ momentumbot crypto</span><span class="appitem">📈 Trubin November</span>
-<span class="appitem on">🎮 Replay SiZ6</span>
+<span class="appitem on">🎮 Replay __SYM__</span>
 <span class="sp"></span><a href="#chartsec">График</a><a href="#logsec">Сделки</a><a href="#legendsec">Легенда</a></nav>
-<header><div class="k">MOEX · SiZ6 · реплей с 01.09.2026 · без подглядывания</div>
+<header><div class="k">MOEX · __SYM__ · реплей с 01.09.2026 · без подглядывания</div>
 <h1>Реплей-тренажёр: свеча за свечой, решения по разметке, 1 клик = 1 контракт</h1>
 <p>Свечи открываются по одной (<kbd>Space</kbd>/<kbd>→</kbd> или кнопка). Метки методики появляются только вместе со своей свечой; флаг толпы — когда сутки дооткрыты до конца. Покупка/продажа исполняется по close открытой свечи; закрытие — FIFO по 1 контракту. P&L, эквити и просадка считаются страницей; сессия сохраняется в браузере.</p></header>
 <div class="wrap" id="chartsec">
@@ -261,8 +264,8 @@ function log(){const tb=$('lt').querySelector('tbody');
   <td>${r.open?'открыта':'закрыта'}</td></tr>`).join('');
  Array.prototype.forEach.call(tb.querySelectorAll('tr'),r=>r.onclick=()=>{const i=+r.dataset.i,j=+r.dataset.j;
   S.follow=0;$('follow').checked=false;VR=[Math.max(0,i-30),Math.min(N-1,j+30)];YR=null;draw();});}
-function save(silent){localStorage.setItem('replay_siz6',JSON.stringify({t:S.t,actions}));if(!silent)chips();}
-function load(){const s=localStorage.getItem('replay_siz6');if(!s){alert('Сохранённой сессии нет.');return;}
+function save(silent){localStorage.setItem('replay___SYMKEY__',JSON.stringify({t:S.t,actions}));if(!silent)chips();}
+function load(){const s=localStorage.getItem('replay___SYMKEY__');if(!s){alert('Сохранённой сессии нет.');return;}
  const o=JSON.parse(s);actions=o.actions||[];rebuild(Math.min(o.t,N-1));VR=[Math.max(0,S.t-160),S.t+6];YR=null;after();}
 function stop(){S.playing=0;if(timer){clearInterval(timer);timer=null;}$('play').textContent='Авто ▶';}
 function play(){if(S.playing){stop();return;}S.playing=1;$('play').textContent='Пауза ⏸';timer=setInterval(step,S.spd);}
@@ -300,7 +303,8 @@ if(el.on)el.on('plotly_relayout',ev=>{if(busy)return;
  if(ev['xaxis.autorange']){VR=[Math.max(0,S.t-160),S.t+6];ch=true;}
  if(ch)draw();});
 </script></body></html>'''
-out = ROOT / 'replay_trainer.html'
-out.write_text(TPL.replace('__DATA__', json.dumps(DATA, ensure_ascii=False)), encoding='utf-8')
+out = ROOT / ('replay_trainer.html' if SYM == 'SiZ6' else f'replay_trainer_{SYM.lower()}.html')
+out.write_text(TPL.replace('__DATA__', json.dumps(DATA, ensure_ascii=False))
+    .replace('__SYM__', SYM).replace('__SYMKEY__', SYM.lower()), encoding='utf-8')
 print('Готово:', out, '|', round(out.stat().st_size / 1024), 'КБ | баров:', len(bars),
       '| меток:', len(marks), '| дней толпы:', len(crowd))
