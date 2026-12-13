@@ -1,0 +1,21 @@
+snapshot: state_snapshot_20261213_0604
+9a4c946303c6c681  TRUBIN_VALIDATION.md  8774B
+a68c2d9ba769b293  backtest_flip.py  6261B
+b46b7cda1bb12e32  backtest_flip2.py  5164B
+632e64f1488ec4a9  compute_trubin_daily.py  12872B
+1bd30f8d50c5dd47  compute_trubin_signals.py  22808B
+cd6f6de0d352cfe3  match_author_window.py  3591B
+abf5cb5642f66075  plot_days_decoder.py  29538B
+4b7a868a3b706e22  plot_siz6_nov.py  24972B
+fbee3b0c82f9f939  siz6_november.html  704632B
+eae7d011af10aa45  siz_crz_19_20_23_nov.html  216201B
+3990404719e7165d  siz_crz_november_full.html  1545727B
+98b2c64628b97d08  trubin_daily.csv  47515B
+c796779532add124  whale_flow_flags.csv  432408B
+table trubin_bars: 48203 rows
+table trubin_daily: 278 rows
+table trubin_whale_flow: 192124 rows
+table trubin_signals: 11678 rows
+table trubin_clusters: 2122 rows
+table trubin_flip_trades: 0 rows
+params: K_CONC=6 PCT_V=90 PCT_Y=95 YURDOM=2 ACC_MIN=0.003 GAP=0; MULT SiZ6=1 CRZ6=1000; COST/side SiZ6=4.85 CRZ6=1.57
