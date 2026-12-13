@@ -92,6 +92,12 @@ for sym in ('SiZ6', 'CRZ6'):
         EQ[int(idx)] = eq
 con.close()
 cfg['wr'] = [round(100 * np.mean([t[5] > 0 for t in TRADES[i]]), 1) if TRADES[i] else 0 for i in cfg.index]
+order_te = cfg.sort_values('net_te', ascending=False).index.tolist()
+order_tr = cfg.sort_values('net_tr', ascending=False).index.tolist()
+EMB = set(order_te[:24]) | set(order_tr[:8])
+cfg['emb'] = [1 if i in EMB else 0 for i in cfg.index]
+TRADES = {k: v for k, v in TRADES.items() if k in EMB}
+EQ = {k: v for k, v in EQ.items() if k in EMB}
 DATA = dict(cfg=cfg.to_dict('records'), bars=BARS, anch=ANCH, trades=TRADES, eq=EQ)
 TPL = r'''<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -207,7 +213,7 @@ tr:hover{background:color-mix(in srgb,var(--blue) 10%,transparent)}
 <h2 id="tablesec">Конфигурации сетки · <span>grid_results.csv · клик = выбрать · заголовки = сортировка</span></h2>
 <div class="twrap"><table id="ct"><thead><tr>
 <th data-k="sym">sym</th><th data-k="step">step bp</th><th data-k="filt">filt</th><th data-k="cap">cap</th><th data-k="stop">stop</th>
-<th data-k="trips">trips</th><th data-k="net_tr">train ₽</th><th data-k="net_te">test ₽</th><th data-k="dd">dd ₽</th><th data-k="wr">win %</th>
+<th data-k="trips">trips</th><th data-k="net_tr">train ₽</th><th data-k="net_te">test ₽</th><th data-k="dd">dd ₽</th><th data-k="wr">win %</th><th data-k="emb">встр</th>
 </tr></thead><tbody></tbody></table></div>
 <h2 id="legendsec">Легенда · <span>что означает каждый элемент</span></h2>
 <div class="twrap"><table><thead><tr><th>элемент</th><th>вид</th><th>смысл</th></tr></thead><tbody>
@@ -293,9 +299,10 @@ function draw(){
 function chips(){const c=D.cfg[S.cfg];const tr=CUR.tr;const net=tr.reduce((s,t)=>s+t[5],0);
  const wr=tr.length?100*tr.filter(t=>t[5]>0).length/tr.length:0;
  $('chips').innerHTML=[['конфиг','#'+S.cfg],['sym',c.sym],['шаг',c.step+'bp'],['filt',c.filt],['cap',c.cap],['stop',c.stop?'вкл':'выкл'],
-  ['сделок в окне',tr.length],['P&L окна',net.toFixed(0)+' ₽'],['win окна',wr.toFixed(1)+'%'],['train',c.net_tr+' ₽'],['test',c.net_te+' ₽'],['dd',c.dd+' ₽'],['тф',CUR.tf+'м']]
+  ['сделок в окне',tr.length],['P&L окна',net.toFixed(0)+' ₽'],['win окна',wr.toFixed(1)+'%'],['train',c.net_tr+' ₽'],['test',c.net_te+' ₽'],['dd',c.dd+' ₽'],['тф',CUR.tf+'м']].concat(D.cfg[S.cfg].emb?[]:[['внимание','сделки не встроены: бюджет размера страницы']])
   .map(([k,v])=>`<span class="chip">${k} <b>${v}</b></span>`).join('');}
 function tradesTable(){const tb=$('tt').querySelector('tbody');
+ if(!CUR.tr.length&&!D.cfg[S.cfg].emb){tb.innerHTML='<tr><td colspan="7">Сделки этой конфигурации не встроены в страницу (бюджет размера). Выберите строку с пометкой «встр».</td></tr>';return;}
  tb.innerHTML=CUR.tr.slice().sort((a,b)=>a[1]-b[1]).map(t=>{const b=D.bars[SYM];
   return `<tr data-i="${t[7]}" data-j="${t[8]}"><td>${b[t[7]].t.slice(5,16)}</td><td>${b[t[8]].t.slice(5,16)}</td>
   <td class="${t[2]>0?'pos':'neg'}">${t[2]>0?'LONG':'SHORT'}</td><td>${t[6]}</td><td>${t[3].toFixed(3)}</td><td>${t[4].toFixed(3)}</td>
@@ -309,8 +316,8 @@ function cfgTable(){const tb=$('ct').querySelector('tbody');
  if(S.fs!=='all')rows=rows.filter(r=>String(r.stop)===S.fs);
  if(S.q)rows=rows.filter(r=>(r.sym+' '+r.filt+' '+r.step+' '+r.cap).toLowerCase().includes(S.q.toLowerCase()));
  rows.sort((a,b)=>{const x=a[S.sort],y=b[S.sort];return (typeof x==='string'?x.localeCompare(y):x-y)*S.dir;});
- tb.innerHTML=rows.map(r=>`<tr data-i="${r.idx}" class="${r.idx===S.cfg?'sel':''}"><td>${r.sym}</td><td>${r.step}</td><td>${r.filt}</td><td>${r.cap}</td><td>${r.stop}</td><td>${r.trips}</td>
-  <td class="${r.net_tr>0?'pos':'neg'}">${r.net_tr}</td><td class="${r.net_te>0?'pos':'neg'}">${r.net_te}</td><td class="neg">${r.dd}</td><td>${r.wr}</td></tr>`).join('');
+ tb.innerHTML=rows.map(r=>`<tr data-i="${r.idx}" class="${r.idx===S.cfg?'sel':''}" style="${r.emb?'':'opacity:.55'}"><td>${r.sym}</td><td>${r.step}</td><td>${r.filt}</td><td>${r.cap}</td><td>${r.stop}</td><td>${r.trips}</td>
+  <td class="${r.net_tr>0?'pos':'neg'}">${r.net_tr}</td><td class="${r.net_te>0?'pos':'neg'}">${r.net_te}</td><td class="neg">${r.dd}</td><td>${r.wr}</td><td>${r.emb?'встр':'—'}</td></tr>`).join('');
  Array.prototype.forEach.call(tb.querySelectorAll('tr'),r=>r.onclick=()=>{S.cfg=+r.dataset.i;SYM=D.cfg[S.cfg].sym;refresh();});}
 function tabs(){ $('tabs').innerHTML=['SiZ6','CRZ6'].map(s=>`<div class="tab ${s===SYM?'on':''}" data-s="${s}">${s}</div>`).join('');
  Array.prototype.forEach.call(document.querySelectorAll('.tab'),b=>b.onclick=()=>{SYM=b.dataset.s;defaultRange();refresh();});}
@@ -327,8 +334,8 @@ $('last7').onclick=()=>{defaultRange();refresh();};
 $('rst').onclick=()=>{defaultRange();S.tf='auto';S.ms=9;S.eqh=18;S.volh=8;S.ent=S.exi=S.lnk=S.grd=S.eq=1;
  ['ms','eqh','volh'].forEach(id=>{$(id).value=S[id==='ms'?'ms':id];$('l'+id).textContent=S[id==='ms'?'ms':id];});
  ['ent','exi','lnk','grd','eq'].forEach(id=>$(id).checked=true);refresh();};
-$('rnd').onclick=()=>{S.cfg=Math.floor(Math.random()*D.cfg.length);SYM=D.cfg[S.cfg].sym;refresh();};
-$('exp').onclick=()=>{const b=D.bars[SYM];const rows=(D.trades[S.cfg]||[]).map(t=>[b[t[0]].t,b[t[1]].t,t[2]>0?'LONG':'SHORT',t[6],t[3],t[4],t[5]].join(','));
+$('rnd').onclick=()=>{const e=D.cfg.map((c,i)=>c.emb?i:-1).filter(i=>i>=0);S.cfg=e[Math.floor(Math.random()*e.length)];SYM=D.cfg[S.cfg].sym;refresh();};
+$('exp').onclick=()=>{if(!D.cfg[S.cfg].emb){alert('Сделки этой конфигурации не встроены в страницу.');return;}const b=D.bars[SYM];const rows=(D.trades[S.cfg]||[]).map(t=>[b[t[0]].t,b[t[1]].t,t[2]>0?'LONG':'SHORT',t[6],t[3],t[4],t[5]].join(','));
  const blob=new Blob(['entry,exit,side,kind,entry_px,exit_px,pnl_rub\n'+rows.join('\n')],{type:'text/csv'});
  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='grid_trades_cfg'+S.cfg+'.csv';a.click();};
 $('q').oninput=e=>{S.q=e.target.value;cfgTable();};
@@ -336,7 +343,7 @@ $('ff').onchange=e=>{S.ff=e.target.value;cfgTable();};
 $('fs').onchange=e=>{S.fs=e.target.value;cfgTable();};
 Array.prototype.forEach.call(document.querySelectorAll('#ct th'),th=>th.onclick=()=>{const k=th.dataset.k;if(S.sort===k)S.dir*=-1;else{S.sort=k;S.dir=-1;}cfgTable();});
 window.addEventListener('resize',()=>{if(CUR)draw();});
-S.cfg=D.cfg.reduce((bi,c,i)=>c.net_te>D.cfg[bi].net_te?i:bi,0);SYM=D.cfg[S.cfg].sym;
+S.cfg=D.cfg.reduce((bi,c,i)=>(c.emb&&c.net_te>D.cfg[bi].net_te)?i:bi,D.cfg.findIndex(c=>c.emb));SYM=D.cfg[S.cfg].sym;
 defaultRange();refresh();
 </script></body></html>'''
 out = ROOT / 'grid_trades.html'
