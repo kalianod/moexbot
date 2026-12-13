@@ -185,7 +185,7 @@ function chips(){const pos=ST.lots.reduce((s,l)=>s+l.side,0);const u=unrl(S.t);c
  const wr=ST.closed.length?100*ST.closed.filter(c=>c.pnl>0).length/ST.closed.length:0;
  $('chips').innerHTML=[['свеча',B[S.t].t.slice(5,16)],['бар',S.t+'/'+(N-1)],['позиция',(pos>0?'+':'')+pos],
   ['реализ.',ST.realized.toFixed(0)+' ₽',ST.realized>=0],['плавающ.',u.toFixed(0)+' ₽',u>=0],
-  ['эквити',eq.toFixed(0)+' ₽',eq>=0],['просадка',ST.dd.toFixed(0)+' ₽',false],
+  ['эквити',eq.toFixed(0)+' ₽',eq>=0],['просадка',ST.dd.toFixed(0)+' ₽'],
   ['закрыто',ST.closed.length],['win',wr.toFixed(1)+'%'],['открыто',ST.lots.length]]
   .map(c=>`<span class="chip ${c[2]===true?'pos':c[2]===false?'neg':''}">${c[0]} <b>${c[1]}</b></span>`).join('');}
 function revealedMarks(){const rv=B.slice(0,S.t+1).map(b=>b.v);
@@ -193,8 +193,10 @@ function revealedMarks(){const rv=B.slice(0,S.t+1).map(b=>b.v);
  const by={};ms.forEach(m=>{const d=B[m.i].day;(by[d]=by[d]||[]).push(m);});
  let out=[];Object.values(by).forEach(l=>{l.sort((a,b)=>Math.abs(b.cnt)-Math.abs(a.cnt));out=out.concat(l.slice(0,S.cap));});
  return out;}
+let pending=false;
 function draw(){
- if(busy)return;busy=true;
+ if(busy){pending=true;return;}busy=true;
+ if(typeof Plotly==='undefined'){$('chips').innerHTML='<span class="chip neg">Plotly CDN не загрузился — при первом открытии нужна сеть</span>';busy=false;return;}
  const a=Math.max(0,Math.floor(VR[0])),b=Math.min(S.t,Math.ceil(VR[1]));
  if(b<a){busy=false;return;}
  const sl=B.slice(a,b+1),n=sl.length,vx=sl.map((_,i)=>a+i);
@@ -242,8 +244,7 @@ function draw(){
   yaxis:{domain:[ef+vf+.05,1],side:'right',tickformat:',.0f',range:YR||[lo-pad,hi+pad],showgrid:true,gridcolor:rgba(C.ln,.6),zeroline:false,linecolor:C.ln},
   yaxis2:{domain:[ef+.02,ef+vf],visible:false,fixedrange:true},
   yaxis3:{domain:[0,ef],visible:false,fixedrange:true}},
-  {responsive:true,displayModeBar:false,scrollZoom:'cartesian',doubleClick:'reset'});
- busy=false;
+  {responsive:true,displayModeBar:false,scrollZoom:'cartesian',doubleClick:'reset'}).then(()=>{busy=false;if(pending){pending=false;draw();}});
 }
 function log(){const tb=$('lt').querySelector('tbody');
  const rows=ST.closed.map(c=>({ei:c.ei,xi:c.xi,side:c.side,epx:c.epx,xpx:c.xpx,pnl:c.pnl,open:false}))
@@ -273,7 +274,7 @@ $('exp').onclick=()=>{const rows=ST.closed.map(c=>[B[c.ei].t,B[c.xi].t,c.side>0?
 [['vis','vis',2],['cap','cap',0],['ms','ms',0],['eqh','eqh',0],['volh','volh',0],['spd','spd',0]].forEach(([id,k,d])=>{
  $(id).oninput=e=>{S[k]=+e.target.value;$('l'+id).textContent=d?S[k].toFixed(d):S[k];if(k==='spd'&&S.playing){stop();play();}draw();};});
 [['follow','follow'],['autoy','autoy']].forEach(([id,k])=>{$(id).onchange=e=>{S[k]=e.target.checked?1:0;if(k==='autoy'&&S.autoy)YR=null;draw();};});
-document.addEventListener('keydown',e=>{if(/INPUT|SELECT|TEXTAREA'.test(e.target.tagName))return;
+document.addEventListener('keydown',e=>{if(/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName))return;
  if(e.code==='Space'||e.code==='ArrowRight'){e.preventDefault();step();}
  else if(e.code==='ArrowLeft'){e.preventDefault();back();}
  else if(e.key==='b'||e.key==='B')act('buy');else if(e.key==='s'||e.key==='S')act('sell');
@@ -282,11 +283,14 @@ document.addEventListener('keydown',e=>{if(/INPUT|SELECT|TEXTAREA'.test(e.target
 window.addEventListener('resize',()=>draw());
 rebuild(D.start);VR=[0,160];after();
 const el=$('chart');
-el.on('plotly_relayout',ev=>{if(busy)return;
- if(ev['xaxis.range[0]']!==undefined){VR=[ev['xaxis.range[0]'],ev['xaxis.range[1]']];}
- if(ev['yaxis.range[0]']!==undefined&&!S.autoy){YR=[ev['yaxis.range[0]'],ev['yaxis.range[1]']];}
- if(ev['xaxis.autorange']){VR=[Math.max(0,S.t-160),S.t+6];}
- draw();});
+if(el.on)el.on('plotly_relayout',ev=>{if(busy)return;
+ let ch=false;
+ if(ev['xaxis.range[0]']!==undefined){const a=ev['xaxis.range[0]'],b=ev['xaxis.range[1]'];
+  if(Math.abs(a-VR[0])>1e-9||Math.abs(b-VR[1])>1e-9){VR=[a,b];ch=true;}}
+ if(ev['yaxis.range[0]']!==undefined&&!S.autoy){const a=ev['yaxis.range[0]'],b=ev['yaxis.range[1]'];
+  if(!YR||Math.abs(a-YR[0])>1e-9||Math.abs(b-YR[1])>1e-9){YR=[a,b];ch=true;}}
+ if(ev['xaxis.autorange']){VR=[Math.max(0,S.t-160),S.t+6];ch=true;}
+ if(ch)draw();});
 </script></body></html>'''
 out = ROOT / 'replay_trainer.html'
 out.write_text(TPL.replace('__DATA__', json.dumps(DATA, ensure_ascii=False)), encoding='utf-8')
