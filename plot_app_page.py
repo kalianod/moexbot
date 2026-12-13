@@ -11,16 +11,16 @@ DB = Path(__file__).resolve().parent / 'futoi.db'
 OUT = Path(__file__).resolve().parent / 'PLACEHOLDER_OUT'
 import argparse
 ap = argparse.ArgumentParser(description='График-декодер по дням')
-ap.add_argument('--from', dest='a', default='2026-11-01')
-ap.add_argument('--to', dest='b', default='2026-11-30')
+ap.add_argument('--from', dest='a', default='2026-01-01')
+ap.add_argument('--to', dest='b', default='2026-12-31')
 ap.add_argument('--out', default=None)
 ap.add_argument('--days', default=None, help='явный список дней через запятую, напр. 2026-11-19,2026-11-20,2026-11-23')
 A = ap.parse_args()
 SYMS = ['SiZ6', 'CRZ6']
 DAYS = [x.strip() for x in A.days.split(',')] if A.days else pd.date_range(A.a, A.b, freq='D').strftime('%Y-%m-%d').tolist()
 OUT = Path(__file__).resolve().parent / (A.out or 'trubin_app_page.html')
-RT = f'Trubin November · SiZ6 / CRZ6 · {A.a[5:]} — {A.b[5:]}'
-RH = f'SiZ6 и CRZ6 · все обозначения методики · {len(DAYS)} дн. · панорама ЛКМ, зум колесом'
+RT = 'Trubin · весь срок контракта · SiZ6 / CRZ6'
+RH = 'SiZ6 и CRZ6 · весь срок контракта · диапазон и таймфрейм выбираются вручную'
 con = sqlite3.connect(DB)
 DATA = {}
 for sym in SYMS:
@@ -94,6 +94,8 @@ TPL = r"""<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">
 <style>
 :root{--ink:#060a12;--sf:#0c1322;--ov:#121c30;--ln:#1f2e4a;--tx:#e9eefb;--dim:#94a4c2;--cool:#7c8ba8;
 --bull:#00e5a0;--bear:#ff3b5c;--jur:#8b5cf6;--whs:#ff4fd8;--ent:#2f81ff;--sig:#ffb020;--otc:#56ccf2}
+html{background:var(--ink);color-scheme:dark}
+input[type=date]{width:100%;font:600 12px Inter,sans-serif;color:var(--tx);background:var(--sf);border:1px solid var(--ln);border-radius:9px;padding:7px 8px;color-scheme:dark}
 *{box-sizing:border-box}body{margin:0;padding-top:56px;background:var(--ink);color:var(--tx);font:15px/1.55 Inter,system-ui,sans-serif}
 .appnav{position:fixed;top:0;left:0;right:0;height:56px;z-index:80;display:flex;align-items:center;gap:6px;padding:0 14px;background:color-mix(in srgb,var(--sf) 90%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--ln);overflow-x:auto;white-space:nowrap}
 .appnav .brand{font-weight:900;letter-spacing:-.3px;margin-right:8px;color:var(--tx)}
@@ -120,7 +122,7 @@ h1{margin:8px 0 4px;font-size:clamp(22px,3vw,34px);font-weight:900;letter-spacin
 body.wide .wrap{grid-template-columns:1fr}body.wide aside{display:none}
 .card{background:linear-gradient(165deg,var(--ov),var(--sf));border:1px solid var(--ln);border-radius:14px}
 .cscroll{overflow-x:auto;overflow-y:hidden}
-#chart{height:1440px;width:100%;min-width:320px}
+#chart{height:1200px;width:100%;min-width:320px}
 .p{padding:14px;position:sticky;top:14px;max-height:calc(100vh - 28px);overflow:auto}
 h3{margin:0 0 9px;font:800 11px/1 'JetBrains Mono',monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--sig)}
 .c{margin-bottom:10px}.c label{display:flex;justify-content:space-between;font-size:12.5px;color:var(--dim);font-weight:600;margin-bottom:4px}
@@ -152,7 +154,7 @@ td{padding:9px 10px;border-bottom:1px solid var(--ln);vertical-align:top}
 .mono{font-family:'JetBrains Mono',monospace;font-size:12px}
 .tblw{margin:0 20px;max-width:1660px;overflow-x:auto;padding:4px 14px 14px}
 .note{margin:14px 20px 30px;color:var(--dim);font-size:12.5px;max-width:1100px}
-@media(max-width:1000px){.wrap{grid-template-columns:1fr}.p{position:static;max-height:none}#chart{height:900px}}
+@media(max-width:1000px){.wrap{grid-template-columns:1fr}.p{position:static;max-height:none}#chart{height:760px}}
 </style></head><body>
 <nav class="appnav"><span class="brand">📊 Trubin November</span><span class="appitem">app</span><span class="appitem">📊 Таблица FIZ YUR</span><span class="appitem">🛡️ Хедж сигналы</span><span class="appitem">🤖 Trading Bot</span><span class="appitem">📖 FAQ</span><span class="appitem">🧩 Straddle Grid</span><span class="appitem">📈 Squeeze Bot</span><span class="appitem">🔧 Управление контрактами</span><span class="appitem">📊 VolumeAnalyze</span><span class="appitem">📈 moexmomentumbot sectors</span><span class="appitem">₿ momentumbot crypto</span><span class="appitem on">📈 Trubin November</span><span class="sp"></span><a href="#chartsec">График</a><a href="#dayssec">Дни</a><a href="#legendsec">Легенда</a></nav>
 <header><div class="k">MOEX · реальные данные futoi.db · __RT__</div>
@@ -160,7 +162,7 @@ td{padding:9px 10px;border-bottom:1px solid var(--ln);vertical-align:top}
 <div class="tabs" id="tabs"></div><div class="chips" id="chips"></div></header>
 <div class="wrap" id="chartsec"><div class="card"><div class="cscroll" id="cscroll"><div id="chart"></div></div></div>
 <aside class="card p">
-<h3>Сценарий</h3>
+<div class="g"><h3>Диапазон и таймфрейм</h3><div class="row"><div class="c"><label>С</label><input type="date" id="d0"></div><div class="c"><label>По</label><input type="date" id="d1"></div></div><div class="c"><label>Таймфрейм</label><select id="tf"><option value="auto">Авто (агрегация)</option><option value="5">5 мин</option><option value="15">15 мин</option><option value="30">30 мин</option><option value="60">1 час</option></select></div><button id="allr">Весь срок контракта</button></div><h3>Сценарий</h3>
 <div class="c"><label>Точка</label><select id="ev"></select></div>
 <div class="c"><label>Разметка</label><select id="mk"><option value="all">Вертикали + уровни</option><option value="v">Только вертикали</option><option value="h">Только уровни</option><option value="none">Нет</option></select></div>
 <div class="c"><label>Стоп, б.п. <b id="lsl">60</b></label><input type="range" id="sl" min="10" max="300" step="5" value="60"></div>
@@ -170,8 +172,8 @@ td{padding:9px 10px;border-bottom:1px solid var(--ln);vertical-align:top}
 <div class="c"><label>Ширина тела <b id="lw">0.6</b></label><input type="range" id="w" min="0.15" max="0.94" step="0.01" value="0.6"></div>
 <div class="c"><label>Фитиль, px <b id="lwk">1.6</b></label><input type="range" id="wk" min="0.6" max="5" step="0.1" value="1.6"></div>
 <div class="c"><label>Насыщенность <b id="lop">0.82</b></label><input type="range" id="op" min="0.15" max="1" step="0.01" value="0.82"></div>
-<div class="c"><label>Объём, % <b id="lvol">16</b></label><input type="range" id="vol" min="0" max="30" value="16"></div>
-<div class="c"><label>Накопление, % <b id="lacc">16</b></label><input type="range" id="acc" min="0" max="30" value="16"></div>
+<div class="c"><label>Объём, % <b id="lvol">4</b></label><input type="range" id="vol" min="0" max="30" value="4"></div>
+<div class="c"><label>Накопление, % <b id="lacc">10</b></label><input type="range" id="acc" min="0" max="30" value="10"></div>
 <div class="c"><label>Меток на день, не более <b id="ltop">6</b></label><input type="range" id="top" min="1" max="30" value="6"></div>
 <div class="c"><label>Порог заметности (набор/объём) <b id="lvis">0.50</b></label><input type="range" id="vis" min="0" max="0.9" step="0.05" value="0.5"></div>
 <label class="sw">Сетка<input type="checkbox" id="grid" checked><span class="tr"></span></label>
@@ -203,8 +205,42 @@ function rngOf(B){let lo=Infinity,hi=-Infinity;for(const b of B){if(b.l<lo)lo=b.
 const rgba=(h,a)=>{const n=parseInt(h.slice(1),16);return`rgba(${n>>16&255},${n>>8&255},${n&255},${a})`};
 const nf=n=>Number(n).toLocaleString('ru-RU');
 let SYM='SiZ6';
-const S={w:.6,wk:1.6,op:.82,vol:16,acc:16,sl:60,tp:150,hd:12,mk:'all',grid:1,lbl:1,wide:100,rs:0,fw:0,ev:0,top:6,vis:0.5};
+const S={w:.6,wk:1.6,op:.82,vol:4,acc:10,sl:60,tp:150,hd:12,mk:'all',grid:1,lbl:1,wide:100,rs:0,fw:0,ev:0,top:6,vis:0.5,d0:null,d1:null,tf:'auto'};
 const CFG={responsive:true,displayModeBar:false,scrollZoom:'cartesian',doubleClick:'reset'};
+let CUR=null;
+function computeView(){
+ const src=D[SYM], b=src.bars;
+ let i0=0,i1=b.length-1;
+ if(S.d0){while(i0<b.length&&b[i0].day<S.d0)i0++;}
+ if(S.d1){while(i1>=0&&b[i1].day>S.d1)i1--;}
+ if(i1<i0){i0=0;i1=b.length-1;}
+ const n=i1-i0+1;
+ const tf=S.tf==='auto'?(n>12000?60:(n>3000?30:5)):+S.tf;
+ let bars,imap=null;
+ if(tf>5){
+  bars=[];imap=new Array(b.length);
+  let cur=null,bk=null;
+  for(let i=i0;i<=i1;i++){
+   const t=b[i],ms=Date.parse(t.t.replace(' ','T')),kk=Math.floor(ms/(tf*60000));
+   if(cur===null||kk!==bk){if(cur)bars.push(cur);cur={t:t.t,day:t.day,o:t.o,h:t.h,l:t.l,c:t.c,v:t.v,cl:t.cl,cs:t.cs};bk=kk;}
+   else{cur.h=Math.max(cur.h,t.h);cur.l=Math.min(cur.l,t.l);cur.c=t.c;cur.v+=t.v;cur.cl=t.cl;cur.cs=t.cs;}
+   imap[i]=bars.length;
+  }
+  if(cur)bars.push(cur);
+ } else { bars=b.slice(i0,i1+1); }
+ const mi=i=>imap?imap[i]:(i-i0);
+ const lo=S.d0||b[0].day, hi=S.d1||b[b.length-1].day;
+ const marks=src.marks.filter(m=>m.i>=i0&&m.i<=i1).map(m=>Object.assign({},m,{i:mi(m.i),v0:b[m.i].v}));
+ const days=src.days.filter(d=>d.day>=lo&&d.day<=hi).map(d=>Object.assign({},d,{i:mi(d.i)}));
+ const events=src.events.filter(e=>{const dd=b[e.i].day;return dd>=lo&&dd<=hi;}).map(e=>Object.assign({},e,{i:mi(e.i)}));
+ const counts={};marks.forEach(m=>counts[m.side]=(counts[m.side]||0)+1);
+ CUR={bars:bars,marks:marks,days:days,events:events,counts:counts,nbars:bars.length,tf:tf};
+}
+function refreshRange(){
+ const b=D[SYM].bars,lo=b[0].day,hi=b[b.length-1].day;
+ [['d0',lo],['d1',hi]].forEach(function(pr){const el=$(pr[0]);el.min=lo;el.max=hi;if(!el.value)el.value=pr[1];});
+}
+
 const LG=[['Свеча ↑','bull','полигон toself','close ≥ open','—'],['Свеча ↓','bear','полигон toself','close < open','—'],
 ['Скрытый юрик LONG','jur','triangle-up под low','whale_flow long flag=1','long'],
 ['Скрытый юрик SHORT','whs','triangle-down над high','whale_flow short flag=1','short'],
@@ -217,10 +253,10 @@ const LG=[['Свеча ↑','bull','полигон toself','close ≥ open','—
 ['Разделитель дня','cool','dotted 1px','первый бар каждых суток','—'],
 ['Накопление ↑/↓','bull','две линии','crowd_cum_long_num / crowd_cum_short_num','—']];
 function tabs(){ $('tabs').innerHTML=Object.keys(D).map(s=>`<button class="tab${s===SYM?' on':''}" data-s="${s}">${s}</button>`).join('');
- Array.prototype.forEach.call(document.querySelectorAll('.tab'),b=>b.onclick=()=>{SYM=b.dataset.s;S.ev=0;tabs();chips();days();legend();evSel();draw();}); }
-function chips(){ const c=D[SYM].counts;
- $('chips').innerHTML=[['баров',D[SYM].nbars],['скрытый ↑',c.long],['скрытый ↓',c.short],['юрик ↑',c.yur_long],['юрик ↓',c.yur_short],['OTC',c.otc],['точек сценария',D[SYM].events.length]].map(x=>`<span class="chip">${x[0]} <b>${nf(x[1])}</b></span>`).join(''); }
-function days(){ $('dgrid').innerHTML=D[SYM].days.filter(d=>d.crowd||D[SYM].days.length<=4).map(d=>{
+ Array.prototype.forEach.call(document.querySelectorAll('.tab'),b=>b.onclick=()=>{SYM=b.dataset.s;S.ev=0;computeView();refreshRange();tabs();chips();days();legend();evSel();draw();}); }
+function chips(){ const c=CUR.counts;
+ $('chips').innerHTML=[['баров',CUR.nbars],['тф',CUR.tf+'м'],['скрытый ↑',c.long],['скрытый ↓',c.short],['юрик ↑',c.yur_long],['юрик ↓',c.yur_short],['OTC',c.otc],['точек сценария',CUR.events.length]].map(x=>`<span class="chip">${x[0]} <b>${nf(x[1])}</b></span>`).join(''); }
+function days(){ $('dgrid').innerHTML=CUR.days.filter(d=>d.crowd||CUR.days.length<=4).map(d=>{
  const acc=d.crowd==='long'?C.bull:d.crowd==='short'?C.bear:C.cool;
  return `<div class="dcard" style="--acc:${acc}"><div class="d">${d.day} · ${SYM}${d.clean?'':' · НЕЧИСТЫЕ СУТКИ'}</div>
  <h4>${d.crowd?('Толпа в '+d.crowd.toUpperCase()):'Флаг толпы не выставлен'}${d.case?' · кейс '+d.case:''}</h4>
@@ -229,15 +265,15 @@ function days(){ $('dgrid').innerHTML=D[SYM].days.filter(d=>d.crowd||D[SYM].days
  <dt>Δ YUR лонг</dt><dd>${nf(d.yl)}</dd><dt>Δ YUR шорт</dt><dd>${nf(d.ys)}</dd>
  <dt>ΔOI за сутки</dt><dd>${nf(d.doi)}</dd></dl>
  <div class="act">${d.act||'Действия по методике нет: порог числа счетов не пройден.'}</div></div>`; }).join(''); }
-function legend(){ const c=D[SYM].counts;
+function legend(){ const c=CUR.counts;
  $('lg').querySelector('tbody').innerHTML=LG.map(r=>{
   const col=C[r[1]], n=r[5]&&c[r[5]]!==undefined?nf(c[r[5]]):'—';
   const st=r[2].includes('dash')||r[2].includes('dot')?'dashed':'solid';
   return `<tr><td><b>${r[0]}</b></td><td><span class="sw2" style="border-top-style:${st};border-top-color:${col}"></span></td><td class="mono">${col}</td><td class="mono">${r[2]}</td><td>${r[3]}</td><td class="mono">${n}</td></tr>`; }).join(''); }
-function evSel(){ $('ev').innerHTML=D[SYM].events.map((e,i)=>`<option value="${i}">${e.label}</option>`).join(''); $('ev').value=S.ev; }
+function evSel(){ $('ev').innerHTML=CUR.events.map((e,i)=>`<option value="${i}">${e.label}</option>`).join(''); $('ev').value=S.ev; }
 function draw(){
- const d=D[SYM],B=d.bars; if(!B.length)return;
- const src=d.marks.filter(m=>{const v=B[m.i]&&B[m.i].v;return !v||(m.cnt/v)>=S.vis;});
+ const d=CUR,B=d.bars; if(!B.length)return;
+ const src=d.marks.filter(m=>{const v=m.v0||(B[m.i]&&B[m.i].v);return !v||(m.cnt/v)>=S.vis;});
  const byDay={}; src.forEach(m=>{(byDay[m.t.slice(0,10)]=byDay[m.t.slice(0,10)]||[]).push(m);});
  const MK=[]; Object.values(byDay).forEach(list=>{list.sort((a,b)=>Math.abs(b.cnt)-Math.abs(a.cnt)); MK.push(...list.slice(0,S.top));});
  const half=S.w/2, bu={x:[],y:[]},bd={x:[],y:[]},wu={x:[],y:[]},wd={x:[],y:[]},vx=[],vy=[],vc=[],ht=[],ax=[],ay=[],ax2=[],ay2=[];
@@ -262,7 +298,7 @@ function draw(){
  Object.keys(g).forEach(k=>{if(!g[k].length)return;const st=ST[k];
   T.push({type:'scatter',mode:'markers',x:g[k].map(p=>p.x),y:g[k].map(p=>p.y),text:g[k].map(p=>p.t),hovertemplate:'%{text}<extra></extra>',
    marker:{symbol:st[0],color:st[1],size:k==='otc'?8:13,line:{color:'#fff',width:.8}},showlegend:false});});
- const sh=[],an=[]; const e=D[SYM].events[S.ev];
+ const sh=[],an=[]; const e=CUR.events[S.ev];
  const showV=S.mk==='all'||S.mk==='v',showH=S.mk==='all'||S.mk==='h';
  d.days.forEach(dd=>{sh.push({type:'line',xref:'x',yref:'paper',x0:dd.i,x1:dd.i,y0:0,y1:1,line:{color:C.cool,width:1,dash:'dot'}});
   if(S.lbl)an.push({x:dd.i,y:1.005,yref:'paper',text:dd.day.slice(5),showarrow:false,font:{size:11,color:C.cool},xanchor:'left'});});
@@ -280,7 +316,7 @@ function draw(){
     an.push({x:1,xref:'paper',y:a[0],text:a[1],showarrow:false,xanchor:'right',font:{size:10,color:a[2]},bgcolor:rgba(C.sf,.9),bordercolor:a[2],borderwidth:1,borderpad:3}));}}}
  const tv=[],tt=[];let last='';
  B.forEach((b,i)=>{const day=b.day;if(day!==last){tv.push(i);tt.push(day.slice(8,10)+'.'+day.slice(5,7));last=day;}
-  else if(i%24===0){tv.push(i);tt.push(b.t.slice(11,16));}});
+  else if(i%Math.max(1,Math.round(B.length/40))===0){tv.push(i);tt.push(b.t.slice(11,16));}});
  const lo=Math.min(...B.map(b=>b.l)),hi=Math.max(...B.map(b=>b.h)),pad=(hi-lo)*.08;
  Plotly.react('chart',T,{paper_bgcolor:'rgba(0,0,0,0)',plot_bgcolor:rgba(C.sf,.5),font:{family:'Inter',color:C.dim,size:11},
   margin:{l:10,r:78,t:26,b:34},dragmode:S.drag,hovermode:'closest',shapes:sh,annotations:an,showlegend:false,bargap:.15,
@@ -317,7 +353,11 @@ $('svg').onclick=()=>{const el=$('chart').querySelector('svg').cloneNode(true);
  el.setAttribute('xmlns','http://www.w3.org/2000/svg');
  const blob=new Blob(['<?xml version="1.0"?>'+new XMLSerializer().serializeToString(el)],{type:'image/svg+xml'});
  const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=SYM+'_19_20_23_nov.svg';a.click();setTimeout(()=>URL.revokeObjectURL(u),1200);};
-tabs();chips();days();legend();evSel();sync();draw();setWide();
+$('d0').onchange=e=>{S.d0=e.target.value||null;computeView();chips();days();legend();evSel();draw();};
+$('d1').onchange=e=>{S.d1=e.target.value||null;computeView();chips();days();legend();evSel();draw();};
+$('tf').onchange=e=>{S.tf=e.target.value;computeView();chips();days();legend();evSel();draw();};
+$('allr').onclick=()=>{S.d0=null;S.d1=null;$('d0').value='';$('d1').value='';refreshRange();computeView();chips();days();legend();evSel();draw();};
+computeView();refreshRange();tabs();chips();days();legend();evSel();sync();draw();setWide();
 addEventListener('resize',()=>{Plotly.Plots.resize('chart');setWide();});
 </script></body></html>"""
 OUT.write_text(TPL.replace('__DATA__', json.dumps(DATA, ensure_ascii=False))
