@@ -122,7 +122,9 @@ kbd{font:700 11px Inter,sans-serif;background:var(--ov);border:1px solid var(--l
 <div class="g"><h3>Вид</h3>
 <label class="tg"><input type="checkbox" id="follow" checked>Следовать за последней свечой</label>
 <label class="tg"><input type="checkbox" id="autoy" checked>Авто-масштаб Y</label>
-<div class="c"><label>Порог заметности <b id="lvis">0.50</b></label><input type="range" id="vis" min="0" max="0.9" step="0.05" value="0.5"></div>
+<div class="c"><label>Порог заметности <b id="lvis">0.20</b></label><input type="range" id="vis" min="0" max="0.9" step="0.05" value="0.2"></div>
+<button id="v05" class="ghost">0.5</button><button id="v02" class="ghost">0.2</button><button id="v00" class="ghost">все</button>
+<label class="tg"><input type="checkbox" id="dup" checked>Скрывать двусторонние бары</label>
 <div class="c"><label>Меток на день ≤ <b id="lcap">6</b></label><input type="range" id="cap" min="1" max="30" value="6"></div>
 <div class="c"><label>Размер меток <b id="lms">9</b></label><input type="range" id="ms" min="4" max="18" value="9"></div>
 <div class="c"><label>Эквити, % <b id="leqh">16</b></label><input type="range" id="eqh" min="0" max="35" value="16"></div>
@@ -155,7 +157,7 @@ const C={bull:'#00e5a0',bear:'#ff3b5c',amber:'#ffb020',otc:'#22d3ee',mag:'#ff4fd
 const rgba=(h,a)=>{const n=parseInt(h.slice(1),16);return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`;};
 const $=i=>document.getElementById(i);
 const B=D.bars,N=B.length;
-const S={t:D.start,vis:.5,cap:6,ms:9,follow:1,autoy:1,eqh:16,volh:6,spd:600,playing:0};
+const S={t:D.start,vis:.2,cap:6,ms:9,follow:1,autoy:1,eqh:16,volh:6,spd:600,playing:0,dup:1};
 let actions=[],ST=null,VR=[0,160],YR=null,timer=null,busy=false;
 const dayFirst={},dayLast={};
 B.forEach((b,i)=>{if(dayFirst[b.day]===undefined)dayFirst[b.day]=i;dayLast[b.day]=i;});
@@ -190,6 +192,9 @@ function chips(){const pos=ST.lots.reduce((s,l)=>s+l.side,0);const u=unrl(S.t);c
   .map(c=>`<span class="chip ${c[2]===true?'pos':c[2]===false?'neg':''}">${c[0]} <b>${c[1]}</b></span>`).join('');}
 function revealedMarks(){const rv=B.slice(0,S.t+1).map(b=>b.v);
  let ms=D.marks.filter(m=>m.i<=S.t&&(m.cnt/Math.max(1,rv[m.i]))>=S.vis);
+ if(S.dup){const dir={};ms.forEach(m=>{const d=dir[m.i]||(dir[m.i]={L:0,S:0});
+  if(m.side==='long'||m.side==='yur_long')d.L=1;else d.S=1;});
+  ms=ms.filter(m=>!(dir[m.i].L&&dir[m.i].S));}
  const by={};ms.forEach(m=>{const d=B[m.i].day;(by[d]=by[d]||[]).push(m);});
  let out=[];Object.values(by).forEach(l=>{l.sort((a,b)=>Math.abs(b.cnt)-Math.abs(a.cnt));out=out.concat(l.slice(0,S.cap));});
  return out;}
@@ -267,13 +272,16 @@ $('close1').onclick=()=>act('close1');$('closeall').onclick=()=>act('closeall');
 $('reset').onclick=()=>{if(!confirm('Сбросить сессию и все сделки?'))return;actions=[];rebuild(D.start);VR=[0,160];YR=null;stop();after();};
 $('jumpb').onclick=()=>{const d=$('jump').value;if(!d||dayFirst[d]===undefined){alert('Нет данных за эту дату.');return;}
  rebuild(dayFirst[d]);VR=[Math.max(0,S.t-160),S.t+6];YR=null;after();};
+$('v05').onclick=()=>{S.vis=.5;$('vis').value=.5;$('lvis').textContent='0.50';draw();};
+$('v02').onclick=()=>{S.vis=.2;$('vis').value=.2;$('lvis').textContent='0.20';draw();};
+$('v00').onclick=()=>{S.vis=0;$('vis').value=0;$('lvis').textContent='0.00';draw();};
 $('save').onclick=()=>save(false);$('load').onclick=load;
 $('exp').onclick=()=>{const rows=ST.closed.map(c=>[B[c.ei].t,B[c.xi].t,c.side>0?'LONG':'SHORT',c.epx,c.xpx,c.pnl.toFixed(1)].join(','));
  const blob=new Blob(['entry,exit,side,entry_px,exit_px,pnl_rub\n'+rows.join('\n')],{type:'text/csv'});
  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='replay_trades.csv';a.click();};
 [['vis','vis',2],['cap','cap',0],['ms','ms',0],['eqh','eqh',0],['volh','volh',0],['spd','spd',0]].forEach(([id,k,d])=>{
  $(id).oninput=e=>{S[k]=+e.target.value;$('l'+id).textContent=d?S[k].toFixed(d):S[k];if(k==='spd'&&S.playing){stop();play();}draw();};});
-[['follow','follow'],['autoy','autoy']].forEach(([id,k])=>{$(id).onchange=e=>{S[k]=e.target.checked?1:0;if(k==='autoy'&&S.autoy)YR=null;draw();};});
+[['follow','follow'],['autoy','autoy'],['dup','dup']].forEach(([id,k])=>{$(id).onchange=e=>{S[k]=e.target.checked?1:0;if(k==='autoy'&&S.autoy)YR=null;draw();};});
 document.addEventListener('keydown',e=>{if(/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName))return;
  if(e.code==='Space'||e.code==='ArrowRight'){e.preventDefault();step();}
  else if(e.code==='ArrowLeft'){e.preventDefault();back();}
