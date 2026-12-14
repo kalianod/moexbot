@@ -87,7 +87,9 @@ def layers():
 
 
 def cache_path(d0, d1, ver):
-    k = hashlib.md5(f'{d0}|{d1}|{ver}'.encode()).hexdigest()[:10]
+    # [FIX] mtime генератора в ключе: правки шаблона сразу инвалидируют кэш окон
+    gmv = str(int(GEN.stat().st_mtime))
+    k = hashlib.md5(f'{d0}|{d1}|{ver}|{gmv}'.encode()).hexdigest()[:10]
     return CACHE / f'trubin_{d0}_{d1}_{k}.html'
 
 

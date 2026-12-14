@@ -29,7 +29,8 @@ for sym in SYMS:
         f"WHERE symbol=? AND period='5min' AND substr(begin,1,10) IN ({ph}) ORDER BY begin",
         con, params=[sym] + DAYS)
     tb = pd.read_sql_query(f"SELECT bar_ts,d_oi,vol,COALESCE(otc_suspect,0) otc,"
-        f"crowd_cum_long_num cl,crowd_cum_short_num cs FROM trubin_bars "
+        f"crowd_cum_long_num cl,crowd_cum_short_num cs,"
+        f"d_fiz_long fl,d_fiz_short fs,d_fiz_long_num fln,d_fiz_short_num fsn FROM trubin_bars "
         f"WHERE symbol=? AND tradedate IN ({ph})", con, params=[sym] + DAYS).set_index('bar_ts')
     wf = pd.read_sql_query(f"SELECT bar_ts,side,d_cnt,d_num,ratio,base_avg FROM trubin_whale_flow "
         f"WHERE symbol=? AND tradedate IN ({ph}) AND flag=1", con, params=[sym] + DAYS)
@@ -47,7 +48,11 @@ for sym in SYMS:
                          c=float(r.close), v=int(r.volume or 0),
                          cl=float(t.cl) if t is not None and pd.notna(t.cl) else None,
                          cs=float(t.cs) if t is not None and pd.notna(t.cs) else None,
-                         oi=float(t.d_oi) if t is not None and pd.notna(t.d_oi) else 0.0))
+                         oi=float(t.d_oi) if t is not None and pd.notna(t.d_oi) else 0.0,
+                         fl=int(t.fl) if t is not None and pd.notna(t.fl) else None,
+                         fs=int(t.fs) if t is not None and pd.notna(t.fs) else None,
+                         fln=int(t.fln) if t is not None and pd.notna(t.fln) else None,
+                         fsn=int(t.fsn) if t is not None and pd.notna(t.fsn) else None))
         i = len(bars) - 1
         if r.begin in wfg:
             for w in wfg[r.begin].itertuples(index=False):
@@ -224,8 +229,8 @@ function computeView(){
   let cur=null,bk=null;
   for(let i=i0;i<=i1;i++){
    const t=b[i],ms=Date.parse(t.t.replace(' ','T')),kk=Math.floor(ms/(tf*60000));
-   if(cur===null||kk!==bk){if(cur)bars.push(cur);cur={t:t.t,day:t.day,o:t.o,h:t.h,l:t.l,c:t.c,v:t.v,cl:t.cl,cs:t.cs,oi:t.oi||0};bk=kk;}
-   else{cur.h=Math.max(cur.h,t.h);cur.l=Math.min(cur.l,t.l);cur.c=t.c;cur.v+=t.v;cur.cl=t.cl;cur.cs=t.cs;cur.oi=(cur.oi||0)+(t.oi||0);}
+   if(cur===null||kk!==bk){if(cur)bars.push(cur);cur={t:t.t,day:t.day,o:t.o,h:t.h,l:t.l,c:t.c,v:t.v,cl:t.cl,cs:t.cs,oi:t.oi||0,fl:t.fl,fs:t.fs,fln:t.fln,fsn:t.fsn};bk=kk;}
+   else{cur.h=Math.max(cur.h,t.h);cur.l=Math.min(cur.l,t.l);cur.c=t.c;cur.v+=t.v;cur.fl=(cur.fl||0)+(t.fl||0);cur.fs=(cur.fs||0)+(t.fs||0);cur.fln=(cur.fln||0)+(t.fln||0);cur.fsn=(cur.fsn||0)+(t.fsn||0);cur.cl=t.cl;cur.cs=t.cs;cur.oi=(cur.oi||0)+(t.oi||0);}
    imap[i]=bars.length;
   }
   if(cur)bars.push(cur);
@@ -368,6 +373,158 @@ $('tf').onchange=e=>{S.tf=e.target.value;computeView();chips();days();legend();e
 $('allr').onclick=()=>{S.d0=null;S.d1=null;$('d0').value='';$('d1').value='';refreshRange();computeView();chips();days();legend();evSel();draw();};
 defaultRange();computeView();refreshRange();tabs();chips();days();legend();evSel();sync();draw();setWide();
 addEventListener('resize',()=>{Plotly.Plots.resize('chart');setWide();});
+
+/* [ADD] Физики — правила 1:1 из app.py (674–730):
+   порог по СЧЁТАМ (d_fiz_*_num), фильтр |контрактов| >= k*|счетов|,
+   buy (лонг физиков) — НАД high, sell (шорт физиков) — ПОД low,
+   buy+ triangle-up / buy- triangle-down (#26A69A),
+   sell+ triangle-down / sell- triangle-up (#EF5350). */
+(function(){
+  var KEY='trubin_fiz_v2';
+  var F={bp:0,sp:0,bm:0,sm:0,thr:50,k:1.5,lbl:0,dyn:1};
+  try{var o=JSON.parse(localStorage.getItem(KEY)||'{}');for(var q in o)F[q]=o[q];}catch(e){}
+  var aside=document.querySelector('aside'); if(!aside)return;
+  var BUY='#26A69A', SELL='#EF5350';
+  var css=document.createElement('style');
+  css.textContent=
+   '.fizgrp{margin-top:14px;padding-top:12px;border-top:1px dashed var(--ln)}'+
+   '.fizgrp h3{margin:0 0 8px;font:800 11px/1 Inter,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}'+
+   '.fizgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0}'+
+   '.fizbtn{font:800 11.5px Inter,sans-serif;padding:9px 6px;border-radius:9px;border:1px solid var(--ln);background:var(--ov);color:var(--dim);cursor:pointer;margin:0;transition:.15s}'+
+   '.fizbtn:hover{filter:brightness(1.18)}'+
+   '.fizbtn.on{color:#04070e;border-color:transparent}'+
+   '.fizbtn[data-f="bp"].on,.fizbtn[data-f="bm"].on{background:linear-gradient(120deg,#26A69A,#00e5a0)}'+
+   '.fizbtn[data-f="sp"].on,.fizbtn[data-f="sm"].on{background:linear-gradient(120deg,#EF5350,#ff3b5c)}'+
+   '.fizgrp label{display:flex;justify-content:space-between;font:600 12px Inter,sans-serif;margin:8px 0 4px;color:var(--tx)}'+
+   '.fizgrp label b{color:var(--otc);font-variant-numeric:tabular-nums}'+
+   '.fizgrp input[type=range]{width:100%;accent-color:var(--otc);height:22px}'+
+   '.fiztg{display:flex;align-items:center;gap:8px;font:600 12px Inter,sans-serif;margin:6px 0;cursor:pointer;color:var(--tx)}'+
+   '.fiztg input{accent-color:var(--bull);width:15px;height:15px}'+
+   '.fizreset{width:100%;font:800 11.5px Inter,sans-serif;padding:8px;border-radius:9px;border:1px solid var(--ln);background:var(--ov);color:var(--tx);cursor:pointer;margin-top:8px}'+
+   '.fizhint{font:600 11px/1.5 Inter,sans-serif;color:var(--dim);margin-top:8px}'+
+   '.fizhint b{color:var(--otc)}';
+  document.head.appendChild(css);
+
+  var g=document.createElement('div'); g.className='fizgrp';
+  g.innerHTML='<h3>Физики · открытие / закрытие</h3><div class="fizgrid">'+
+    '<button class="fizbtn" data-f="bp">🟢 Ф buy +</button>'+
+    '<button class="fizbtn" data-f="sp">🔴 Ф sell +</button>'+
+    '<button class="fizbtn" data-f="bm">🟢 Ф buy −</button>'+
+    '<button class="fizbtn" data-f="sm">🔴 Ф sell −</button></div>'+
+    '<label>Порог счетов <b id="lfthr">'+F.thr+'</b></label>'+
+    '<input type="range" id="fthr" min="10" max="200" step="5" value="'+F.thr+'">'+
+    '<label>Контрактов на счёт ≥ <b id="lfk">'+F.k+'</b></label>'+
+    '<input type="range" id="fk" min="1" max="5" step="0.1" value="'+F.k+'">'+
+    '<label class="fiztg"><input type="checkbox" id="flbl"'+(F.lbl?' checked':'')+'>Подписи Δсчетов</label>'+
+    '<label class="fiztg"><input type="checkbox" id="fdyn"'+(F.dyn?' checked':'')+'>Размер по объёму</label>'+
+    '<button class="fizreset" id="freset">✖ Сбросить физиков</button>'+
+    '<div class="fizhint" id="fhint">кнопки выключены</div>';
+  function findAnchor(root){
+    var hs=root.querySelectorAll('h1,h2,h3,h4,h5,summary');
+    for(var i=0;i<hs.length;i++){
+      if(/сценар/i.test(hs[i].textContent||'')){
+        return hs[i].closest('.g,.card,section,.blk')||hs[i].parentElement;
+      }
+    }
+    return null;
+  }
+  function placeGroup(){
+    var a=findAnchor(aside)||findAnchor(document.body);
+    if(a&&a.parentNode){a.parentNode.insertBefore(g,a.nextSibling);return true;}
+    aside.appendChild(g);return false;
+  }
+  var placed=placeGroup(),pt=0;
+  (function retry(){if(placed||pt++>15)return;setTimeout(function(){placed=placeGroup();retry();},250);})();
+
+  function save(){try{localStorage.setItem(KEY,JSON.stringify(F));}catch(e){}}
+  function paint(){Array.prototype.forEach.call(g.querySelectorAll('.fizbtn'),function(b){b.classList.toggle('on',!!F[b.dataset.f]);});}
+  function any(){return F.bp||F.sp||F.bm||F.sm;}
+  function hint(t){var h=document.getElementById('fhint'); if(h)h.innerHTML=t;}
+
+  function collect(){
+    if(typeof CUR==='undefined'||!CUR||!CUR.bars||!CUR.bars.length)return null;
+    var B=CUR.bars, lo=Infinity, hi=-Infinity, i;
+    for(i=0;i<B.length;i++){if(B[i].l<lo)lo=B[i].l;if(B[i].h>hi)hi=B[i].h;}
+    var gap=(hi-lo)*0.035||1, maxC=1;
+    for(i=0;i<B.length;i++){
+      var a=Math.abs(B[i].fl||0), b2=Math.abs(B[i].fs||0);
+      if(a>maxC)maxC=a; if(b2>maxC)maxC=b2;
+    }
+    // bp/bm: лонг физиков (fln счета, fl контракты) — над high
+    // sp/sm: шорт физиков (fsn счета, fs контракты) — под low
+    var defs=[['bp','fln','fl', 1,'triangle-up',  BUY,'Ф buy +', 'top center'],
+              ['bm','fln','fl',-1,'triangle-down',BUY,'Ф buy −', 'top center'],
+              ['sp','fsn','fs', 1,'triangle-down',SELL,'Ф sell +','bottom center'],
+              ['sm','fsn','fs',-1,'triangle-up',  SELL,'Ф sell −','bottom center']];
+    var out=[], counts={};
+    defs.forEach(function(d){
+      var x=[],y=[],cd=[],tx=[],sz=[];
+      if(F[d[0]]){
+        for(var j=0;j<B.length;j++){
+          var b=B[j], n=b[d[1]], c=b[d[2]];
+          if(n===null||n===undefined||c===null||c===undefined)continue;
+          if(d[3]>0){ if(n < F.thr) continue; } else { if(n > -F.thr) continue; }
+          if(Math.abs(c) < F.k*Math.abs(n)) continue;
+          var isLong=(d[0]==='bp'||d[0]==='bm');
+          x.push(j); y.push(isLong ? b.h+gap : b.l-gap);
+          cd.push([n,c,b.t]); tx.push(String(n));
+          sz.push(F.dyn ? Math.round(8+12*Math.sqrt(Math.abs(c)/maxC)) : 11);
+        }
+      }
+      counts[d[0]]=x.length;
+      if(!x.length)return;
+      out.push({type:'scatter',mode:F.lbl?'markers+text':'markers',x:x,y:y,name:'FIZ:'+d[0],
+        text:tx,textposition:d[7],textfont:{size:9,color:d[5],family:'Inter'},
+        marker:{symbol:d[4],color:d[5],size:sz,line:{color:'#04070e',width:1}},
+        customdata:cd,showlegend:false,
+        hovertemplate:d[6]+' %{customdata[0]} счетов<br>контракты %{customdata[1]}<br>%{customdata[2]}<extra></extra>'});
+    });
+    return {traces:out,counts:counts};
+  }
+
+  function addFiz(){
+    var gd=document.getElementById('chart'); if(!gd)return;
+    var r=collect(); if(!r)return;
+    var tot=r.counts.bp+r.counts.sp+r.counts.bm+r.counts.sm;
+    hint(any()
+      ? ('buy+ <b>'+r.counts.bp+'</b> · sell+ <b>'+r.counts.sp+'</b> · buy− <b>'+r.counts.bm+'</b> · sell− <b>'+r.counts.sm+'</b><br>всего <b>'+tot+'</b> · порог '+F.thr+' счетов, контрактов ≥ '+F.k+'×')
+      : 'кнопки выключены');
+    if(r.traces.length)Plotly.addTraces(gd,r.traces);
+  }
+
+  var busy=false;
+  function handler(){
+    if(busy||!any())return;
+    var gd=document.getElementById('chart'); if(!gd||!gd.data)return;
+    for(var i=0;i<gd.data.length;i++){if((gd.data[i].name||'').indexOf('FIZ:')===0)return;}
+    busy=true; try{addFiz();} finally{busy=false;}
+  }
+  function rebuild(){
+    var gd=document.getElementById('chart'); if(!gd||!gd.data)return;
+    var keep=gd.data.filter(function(t){return (t.name||'').indexOf('FIZ:')!==0;});
+    busy=true;
+    Plotly.react(gd,keep,gd.layout,gd._context).then(function(){busy=false;handler();});
+  }
+  var deb=null;
+  function later(){if(deb)clearTimeout(deb);deb=setTimeout(rebuild,70);}
+
+  var tries=0;
+  function attach(){
+    var gd=document.getElementById('chart');
+    if(gd&&typeof gd.on==='function'){gd.on('plotly_afterplot',handler);handler();}
+    else if(tries++<50){setTimeout(attach,200);}
+  }
+  Array.prototype.forEach.call(g.querySelectorAll('.fizbtn'),function(b){
+    b.onclick=function(){F[b.dataset.f]=F[b.dataset.f]?0:1;save();paint();rebuild();};
+  });
+  document.getElementById('fthr').oninput=function(e){F.thr=+e.target.value;document.getElementById('lfthr').textContent=F.thr;save();later();};
+  document.getElementById('fk').oninput=function(e){F.k=+e.target.value;document.getElementById('lfk').textContent=F.k;save();later();};
+  document.getElementById('flbl').onchange=function(e){F.lbl=e.target.checked?1:0;save();rebuild();};
+  document.getElementById('fdyn').onchange=function(e){F.dyn=e.target.checked?1:0;save();rebuild();};
+  document.getElementById('freset').onclick=function(){F.bp=F.sp=F.bm=F.sm=0;save();paint();rebuild();hint('кнопки выключены');};
+  paint();attach();
+})();
+
 </script></body></html>"""
 # [ADD] атомарная запись: читатель (Streamlit) не увидит недописанный файл
 _tmp = OUT.with_name(OUT.name + '.tmp')
