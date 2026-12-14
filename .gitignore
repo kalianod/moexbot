@@ -48,3 +48,8 @@ fiz_*.html
 previews/
 backups/
 fiz_chase_alert_state.json
+cache_trubin/
+_removed_*/
+.trubin_refresh_state.json
+.trubin_refresh.lock
+*.py.bak_*

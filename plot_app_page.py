@@ -369,6 +369,8 @@ $('allr').onclick=()=>{S.d0=null;S.d1=null;$('d0').value='';$('d1').value='';ref
 defaultRange();computeView();refreshRange();tabs();chips();days();legend();evSel();sync();draw();setWide();
 addEventListener('resize',()=>{Plotly.Plots.resize('chart');setWide();});
 </script></body></html>"""
-OUT.write_text(TPL.replace('__DATA__', json.dumps(DATA, ensure_ascii=False))
-              .replace('__RT__', RT).replace('__RH__', RH), encoding='utf-8')
+# [ADD] атомарная запись: читатель (Streamlit) не увидит недописанный файл
+_tmp = OUT.with_name(OUT.name + '.tmp')
+_tmp.write_text(TPL.replace('__DATA__', json.dumps(DATA, ensure_ascii=False)), encoding='utf-8')
+_tmp.replace(OUT)
 print('Готово:', OUT, '|', round(OUT.stat().st_size/1024), 'КБ')
