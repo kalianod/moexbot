@@ -146,7 +146,8 @@ with st.sidebar:
     st.caption('Даты задают, что генерируется из БД. Внутренние даты графика zoomят внутри окна.')
     auto = st.checkbox('Автообновление', value=True, key='tn_auto')
     iv = st.slider('Интервал, с', 30, 900, 300, 30, key='tn_iv')
-    height = st.slider('Высота графика, px', 900, 2600, 1700, 50, key='tn_h')
+    height = st.slider('Высота графика, px', 600, 2600, 950, 50, key='tn_h')
+    full = st.checkbox('На весь экран (без полей)', value=True, key='tn_full')
     show_status = st.checkbox('Панель свежести', value=True, key='tn_status')
     preserve = st.checkbox('Сохранять вкладку/ТФ', value=True, key='tn_pres')
     if st.button('🔄 Обновить сейчас', use_container_width=True):
@@ -190,24 +191,57 @@ if not use.exists():
 if use is FALLBACK:
     st.warning('Показан общий файл trubin_app_page.html — окно не сгенерировано.', icon='⚠️')
 
-st.markdown(f'#### 📈 {s0} → {s1}')
-c1, c2, c3, c4 = st.columns(4)
-c1.metric('Баров в окне', f'{window_bars(s0, s1):,}'.replace(',', ' '))
-c2.metric('Размер окна', f'{use.stat().st_size/1048576:.2f} МБ')
-c3.metric('Генерация', f'{gen_sec:.1f} с' if gen_sec else 'из кэша')
-c4.metric('Окон в кэше', len(list(CACHE.glob('trubin_*.html'))))
+# [CHANGE] служебная информация убрана из основного вида — только свёрнутый блок в сайдбаре
+with st.sidebar:
+    with st.expander('Служебная информация', expanded=False):
+        st.caption('Диапазон: ' + s0 + ' → ' + s1)
+        st.caption('Баров в окне: ' + f'{window_bars(s0, s1):,}'.replace(',', ' '))
+        st.caption('Размер окна: ' + f'{use.stat().st_size/1048576:.2f}' + ' МБ')
+        st.caption('Генерация: ' + (f'{gen_sec:.1f} с' if gen_sec else 'из кэша'))
+        st.caption('Окон в кэше: ' + str(len(list(CACHE.glob('trubin_*.html')))))
+        st.caption('Собрано: ' + dt.datetime.fromtimestamp(use.stat().st_mtime).strftime('%d.%m %H:%M'))
+        if show_status:
+            L = layers()
+            for s in SYMS:
+                st.caption(s + ': свечи ' + (L[s]['candles'] or '—')[5:16]
+                           + ' · bars ' + (L[s]['bars'] or '—')[5:16]
+                           + ' · метки ' + (L[s]['marks'] or '—')[5:16])
+            lag = [s for s in SYMS
+                   if L[s]['candles'] and L[s]['bars'] and L[s]['bars'][:16] < L[s]['candles'][:16]]
+            if lag:
+                st.caption('Отставание разметки (cron досчитает): ' + ', '.join(lag))
 
-if show_status:
-    L = layers()
-    k1, k2, k3, k4 = st.columns(4)
-    k1.metric('Свечи SiZ6', (L['SiZ6']['candles'] or '—')[5:16])
-    k2.metric('bars SiZ6', (L['SiZ6']['bars'] or '—')[5:16])
-    k3.metric('Метки SiZ6', (L['SiZ6']['marks'] or '—')[5:16])
-    k4.metric('Собрано', dt.datetime.fromtimestamp(use.stat().st_mtime).strftime('%d.%m %H:%M'))
-    lag = [f'{s}: bars до {L[s]["bars"][:16]}, свечи до {L[s]["candles"][:16]}'
-           for s in SYMS if L[s]['candles'] and L[s]['bars'] and L[s]['bars'][:16] < L[s]['candles'][:16]]
-    if lag:
-        st.warning('Отставание разметки (cron досчитает): ' + ' · '.join(lag), icon='⚠️')
+# [ADD] тёмная тема, нулевые поля и широкая раскладка — только для этой страницы.
+# [FIX] высоты iframe и его обёрток НЕ переопределяем: рассинхрон давал пустую белую полосу.
+_pad = '0' if full else '1rem'
+st.markdown("""<style>
+html,body{background:#070b12 !important}
+[data-testid="stApp"],[data-testid="stAppViewContainer"],[data-testid="stMain"]{background:#070b12 !important}
+[data-testid="stMainBlockContainer"],[data-testid="stAppViewBlockContainer"],.block-container{
+  background:#070b12 !important;padding:__PAD__ !important;margin:0 !important;max-width:100% !important}
+[data-testid="stHeader"]{background:transparent !important}
+[data-testid="stVerticalBlock"]{gap:0 !important}
+[data-testid="stElementContainer"]{margin:0 !important;padding:0 !important}
+[data-testid="stMain"] iframe{width:100% !important;border:0 !important;display:block;background:#070b12 !important}
+[data-testid="stSidebar"]{background:#0d1522 !important;border-right:1px solid #20304a}
+[data-testid="stSidebar"] *{color:#e8f0fb}
+[data-testid="stSidebar"] button{
+  background:#121c2d !important;color:#e8f0fb !important;border:1px solid #20304a !important;
+  border-radius:9px !important;font-weight:700 !important}
+[data-testid="stSidebar"] button:hover{border-color:#22d3ee !important;background:#182437 !important}
+[data-testid="stSidebar"] button p,[data-testid="stSidebar"] button span{color:inherit !important}
+[data-testid="stSidebar"] input,[data-testid="stSidebar"] select,
+[data-testid="stSidebar"] [data-baseweb="select"]>div{
+  background:#070b12 !important;color:#e8f0fb !important;border-color:#20304a !important}
+[data-testid="stSidebar"] [data-testid="stExpander"]{
+  border:1px solid #20304a !important;border-radius:10px !important;background:#0d1522 !important}
+[data-testid="stSidebar"] input[type=checkbox]{accent-color:#00e5a0}
+[data-testid="stSidebar"] input[type=range]{accent-color:#22d3ee}
+footer{visibility:hidden !important;height:0 !important}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:#0d1522}
+::-webkit-scrollbar-thumb{background:linear-gradient(180deg,#4f8cff,#22d3ee);border-radius:8px;border:2px solid #0d1522}
+</style>""".replace('__PAD__', _pad), unsafe_allow_html=True)
 
 html = use.read_text(encoding='utf-8')
 if preserve:

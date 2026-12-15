@@ -375,19 +375,19 @@ defaultRange();computeView();refreshRange();tabs();chips();days();legend();evSel
 addEventListener('resize',()=>{Plotly.Plots.resize('chart');setWide();});
 
 /* [ADD] Физики — правила 1:1 из app.py (674–730):
-   порог по СЧЁТАМ (d_fiz_*_num), фильтр |контрактов| >= k*|счетов|,
-   buy (лонг физиков) — НАД high, sell (шорт физиков) — ПОД low,
-   buy+ triangle-up / buy- triangle-down (#26A69A),
-   sell+ triangle-down / sell- triangle-up (#EF5350). */
+   порог по СЧЁТАМ, фильтр |контрактов| >= k*|счетов|,
+   buy (лонг физиков) — НАД high, sell (шорт физиков) — ПОД low.
+   Панель размещается ТОЛЬКО в левой колонке, сразу после группы «Сценарий». */
 (function(){
-  var KEY='trubin_fiz_v2';
-  var F={bp:0,sp:0,bm:0,sm:0,thr:50,k:1.5,lbl:0,dyn:1};
+  var KEY='trubin_fiz_v3';
+  var F={bp:0,sp:0,bm:0,sm:0,thr:50,k:1.5};
   try{var o=JSON.parse(localStorage.getItem(KEY)||'{}');for(var q in o)F[q]=o[q];}catch(e){}
+  F.lbl=1; F.dyn=1;
   var aside=document.querySelector('aside'); if(!aside)return;
   var BUY='#26A69A', SELL='#EF5350';
   var css=document.createElement('style');
   css.textContent=
-   '.fizgrp{margin-top:14px;padding-top:12px;border-top:1px dashed var(--ln)}'+
+   '.fizgrp{margin-bottom:14px;padding-bottom:12px;border-bottom:1px dashed var(--ln)}'+
    '.fizgrp h3{margin:0 0 8px;font:800 11px/1 Inter,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}'+
    '.fizgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0}'+
    '.fizbtn{font:800 11.5px Inter,sans-serif;padding:9px 6px;border-radius:9px;border:1px solid var(--ln);background:var(--ov);color:var(--dim);cursor:pointer;margin:0;transition:.15s}'+
@@ -398,14 +398,12 @@ addEventListener('resize',()=>{Plotly.Plots.resize('chart');setWide();});
    '.fizgrp label{display:flex;justify-content:space-between;font:600 12px Inter,sans-serif;margin:8px 0 4px;color:var(--tx)}'+
    '.fizgrp label b{color:var(--otc);font-variant-numeric:tabular-nums}'+
    '.fizgrp input[type=range]{width:100%;accent-color:var(--otc);height:22px}'+
-   '.fiztg{display:flex;align-items:center;gap:8px;font:600 12px Inter,sans-serif;margin:6px 0;cursor:pointer;color:var(--tx)}'+
-   '.fiztg input{accent-color:var(--bull);width:15px;height:15px}'+
    '.fizreset{width:100%;font:800 11.5px Inter,sans-serif;padding:8px;border-radius:9px;border:1px solid var(--ln);background:var(--ov);color:var(--tx);cursor:pointer;margin-top:8px}'+
    '.fizhint{font:600 11px/1.5 Inter,sans-serif;color:var(--dim);margin-top:8px}'+
    '.fizhint b{color:var(--otc)}';
   document.head.appendChild(css);
 
-  var g=document.createElement('div'); g.className='fizgrp';
+  var g=document.createElement('div'); g.className='g fizgrp';
   g.innerHTML='<h3>Физики · открытие / закрытие</h3><div class="fizgrid">'+
     '<button class="fizbtn" data-f="bp">🟢 Ф buy +</button>'+
     '<button class="fizbtn" data-f="sp">🔴 Ф sell +</button>'+
@@ -415,28 +413,30 @@ addEventListener('resize',()=>{Plotly.Plots.resize('chart');setWide();});
     '<input type="range" id="fthr" min="10" max="200" step="5" value="'+F.thr+'">'+
     '<label>Контрактов на счёт ≥ <b id="lfk">'+F.k+'</b></label>'+
     '<input type="range" id="fk" min="1" max="5" step="0.1" value="'+F.k+'">'+
-    '<label class="fiztg"><input type="checkbox" id="flbl"'+(F.lbl?' checked':'')+'>Подписи Δсчетов</label>'+
-    '<label class="fiztg"><input type="checkbox" id="fdyn"'+(F.dyn?' checked':'')+'>Размер по объёму</label>'+
     '<button class="fizreset" id="freset">✖ Сбросить физиков</button>'+
     '<div class="fizhint" id="fhint">кнопки выключены</div>';
-  function findAnchor(root){
-    var hs=root.querySelectorAll('h1,h2,h3,h4,h5,summary');
-    for(var i=0;i<hs.length;i++){
-      if(/сценар/i.test(hs[i].textContent||'')){
-        return hs[i].closest('.g,.card,section,.blk')||hs[i].parentElement;
-      }
+
+  /* размещение: только внутри aside, сразу после группы «Сценарий» */
+  function anchorEl(){
+    var gs=aside.querySelectorAll('.g');
+    for(var i=0;i<gs.length;i++){
+      if(gs[i]===g)continue;
+      var h=gs[i].querySelector('h3,h2,h4');
+      if(h&&/сценар/i.test(h.textContent||''))return gs[i];
     }
+    for(var j=0;j<gs.length;j++){if(gs[j]!==g)return gs[j];}
     return null;
   }
-  function placeGroup(){
-    var a=findAnchor(aside)||findAnchor(document.body);
-    if(a&&a.parentNode){a.parentNode.insertBefore(g,a.nextSibling);return true;}
-    aside.appendChild(g);return false;
+  function place(){
+    var a=anchorEl();
+    if(a&&a.parentNode===aside){
+      if(g.previousElementSibling!==a||g.parentNode!==aside)aside.insertBefore(g,a.nextSibling);
+    }else if(g.parentNode!==aside){aside.appendChild(g);}
   }
-  var placed=placeGroup(),pt=0;
-  (function retry(){if(placed||pt++>15)return;setTimeout(function(){placed=placeGroup();retry();},250);})();
+  place();
+  [120,400,900,1800].forEach(function(t){setTimeout(place,t);});
 
-  function save(){try{localStorage.setItem(KEY,JSON.stringify(F));}catch(e){}}
+  function save(){try{localStorage.setItem(KEY,JSON.stringify({bp:F.bp,sp:F.sp,bm:F.bm,sm:F.sm,thr:F.thr,k:F.k}));}catch(e){}}
   function paint(){Array.prototype.forEach.call(g.querySelectorAll('.fizbtn'),function(b){b.classList.toggle('on',!!F[b.dataset.f]);});}
   function any(){return F.bp||F.sp||F.bm||F.sm;}
   function hint(t){var h=document.getElementById('fhint'); if(h)h.innerHTML=t;}
@@ -450,8 +450,6 @@ addEventListener('resize',()=>{Plotly.Plots.resize('chart');setWide();});
       var a=Math.abs(B[i].fl||0), b2=Math.abs(B[i].fs||0);
       if(a>maxC)maxC=a; if(b2>maxC)maxC=b2;
     }
-    // bp/bm: лонг физиков (fln счета, fl контракты) — над high
-    // sp/sm: шорт физиков (fsn счета, fs контракты) — под low
     var defs=[['bp','fln','fl', 1,'triangle-up',  BUY,'Ф buy +', 'top center'],
               ['bm','fln','fl',-1,'triangle-down',BUY,'Ф buy −', 'top center'],
               ['sp','fsn','fs', 1,'triangle-down',SELL,'Ф sell +','bottom center'],
@@ -468,12 +466,12 @@ addEventListener('resize',()=>{Plotly.Plots.resize('chart');setWide();});
           var isLong=(d[0]==='bp'||d[0]==='bm');
           x.push(j); y.push(isLong ? b.h+gap : b.l-gap);
           cd.push([n,c,b.t]); tx.push(String(n));
-          sz.push(F.dyn ? Math.round(8+12*Math.sqrt(Math.abs(c)/maxC)) : 11);
+          sz.push(Math.round(8+12*Math.sqrt(Math.abs(c)/maxC)));
         }
       }
       counts[d[0]]=x.length;
       if(!x.length)return;
-      out.push({type:'scatter',mode:F.lbl?'markers+text':'markers',x:x,y:y,name:'FIZ:'+d[0],
+      out.push({type:'scatter',mode:'markers+text',x:x,y:y,name:'FIZ:'+d[0],
         text:tx,textposition:d[7],textfont:{size:9,color:d[5],family:'Inter'},
         marker:{symbol:d[4],color:d[5],size:sz,line:{color:'#04070e',width:1}},
         customdata:cd,showlegend:false,
@@ -494,6 +492,7 @@ addEventListener('resize',()=>{Plotly.Plots.resize('chart');setWide();});
 
   var busy=false;
   function handler(){
+    place();
     if(busy||!any())return;
     var gd=document.getElementById('chart'); if(!gd||!gd.data)return;
     for(var i=0;i<gd.data.length;i++){if((gd.data[i].name||'').indexOf('FIZ:')===0)return;}
@@ -519,8 +518,6 @@ addEventListener('resize',()=>{Plotly.Plots.resize('chart');setWide();});
   });
   document.getElementById('fthr').oninput=function(e){F.thr=+e.target.value;document.getElementById('lfthr').textContent=F.thr;save();later();};
   document.getElementById('fk').oninput=function(e){F.k=+e.target.value;document.getElementById('lfk').textContent=F.k;save();later();};
-  document.getElementById('flbl').onchange=function(e){F.lbl=e.target.checked?1:0;save();rebuild();};
-  document.getElementById('fdyn').onchange=function(e){F.dyn=e.target.checked?1:0;save();rebuild();};
   document.getElementById('freset').onclick=function(){F.bp=F.sp=F.bm=F.sm=0;save();paint();rebuild();hint('кнопки выключены');};
   paint();attach();
 })();
@@ -528,6 +525,6 @@ addEventListener('resize',()=>{Plotly.Plots.resize('chart');setWide();});
 </script></body></html>"""
 # [ADD] атомарная запись: читатель (Streamlit) не увидит недописанный файл
 _tmp = OUT.with_name(OUT.name + '.tmp')
-_tmp.write_text(TPL.replace('__DATA__', json.dumps(DATA, ensure_ascii=False)), encoding='utf-8')
+_tmp.write_text(TPL.replace('__DATA__', json.dumps(DATA, ensure_ascii=False)).replace('__RT__', RT).replace('__RH__', RH), encoding='utf-8')
 _tmp.replace(OUT)
 print('Готово:', OUT, '|', round(OUT.stat().st_size/1024), 'КБ')
