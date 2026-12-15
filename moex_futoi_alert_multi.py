@@ -30,7 +30,7 @@ DB_PATH = os.path.join(os.path.dirname(__file__), 'futoi.db')
 load_dotenv()
 
 # [ИЗМЕНЕНИЕ]: Вместо одного символа используем список для поддержки нескольких тикеров
-SYMBOLS = ["SiZ6", "CRZ6", "MXZ6", "BTX6", "BRF7"]  # [MIGRATION 2026-09-23] U6 expired 17.09, switched to Z6; [NEW 2026-10-05] Added NGV6
+SYMBOLS = ["SiZ6", "CRZ6", "MXZ6", "BRF7"]  # [MIGRATION 2026-09-23] U6 expired 17.09, switched to Z6; [NEW 2026-10-05] Added NGV6
 THRESHOLD = 10
 
 # [NEW 2026-08-25] Аномалии набора: адаптивные пороги
@@ -647,16 +647,20 @@ def check_once(symbol):
 def main():
     log_line("Bot started. Monitoring symbols: " + ", ".join(SYMBOLS), BASE_LOG_FILE.format(SYMBOLS[0]))
     while True:
-        try:
-            # [ИЗМЕНЕНИЕ]: Цикл по всем символам. Каждый проверяется независимо со своим состоянием и логом.
-            for symbol in SYMBOLS:
+        # [FIX 2026-12-16 loop] try/except перенесён ВНУТРЬ обхода символов.
+        # Раньше он был снаружи: ошибка одного символа (истёкший BTX6 —
+        # 'sectype for secid: BTX6 not found') прерывала весь цикл, и символы
+        # после него в SYMBOLS не собирались вообще. Так BRF7 остался без
+        # данных с 09.12. Теперь сбой одного символа не трогает остальные.
+        for symbol in SYMBOLS:
+            try:
                 check_once(symbol)
-                # Небольшая пауза между запросами к API для разных тикеров, чтобы не перегружать moexalgo
-                time.sleep(2) 
-        except Exception as e:
-            # [ИЗМЕНЕНИЕ]: Логгируем ошибку в первый доступный лог-файл, чтобы не ломать структуру
-            log_line(f"Global error: {e}", BASE_LOG_FILE.format(SYMBOLS[0]))
+            except Exception as e:
+                log_line(f"Symbol error [{symbol}]: {e}", BASE_LOG_FILE.format(symbol))
+            # Пауза между запросами к API, чтобы не перегружать moexalgo
+            time.sleep(2)
         time.sleep(SLEEP_SECONDS)
+
 
 if __name__ == "__main__":
     main()

@@ -244,5 +244,27 @@
       "errors": [],
       "note": "backfill выполнен отдельно после прерывания"
     }
+  },
+  {
+    "timestamp": "2026-12-15T18:12:12.643161",
+    "action": "REMOVE_DRYRUN",
+    "symbol": "BTX6",
+    "details": {
+      "clean_db": false,
+      "files_changed": 12,
+      "db_records_deleted": 0,
+      "errors": []
+    }
+  },
+  {
+    "timestamp": "2026-12-15T18:13:46.504725",
+    "action": "REMOVE",
+    "symbol": "BTX6",
+    "details": {
+      "clean_db": false,
+      "files_changed": 13,
+      "db_records_deleted": 0,
+      "errors": []
+    }
   }
 ]
