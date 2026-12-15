@@ -124,11 +124,11 @@ h1{margin:8px 0 4px;font-size:clamp(22px,3vw,34px);font-weight:900;letter-spacin
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .chip{font:600 12px/1 'JetBrains Mono',monospace;padding:7px 10px;border:1px solid var(--ln);border-radius:8px;background:var(--sf);color:var(--dim)}
 .chip b{color:var(--tx)}
-.wrap{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:14px;padding:14px 20px 30px;max-width:1700px;margin:0 auto}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:14px;padding:14px 20px 30px;max-width:none;margin:0}
 body.wide .wrap{grid-template-columns:1fr}body.wide aside{display:none}
 .card{background:linear-gradient(165deg,var(--ov),var(--sf));border:1px solid var(--ln);border-radius:14px}
 .cscroll{overflow-x:auto;overflow-y:hidden}
-#chart{height:1400px;width:100%;min-width:320px}
+#chart{height:calc(100vh - 120px);min-height:520px;width:100%;min-width:320px}
 .p{padding:14px;position:sticky;top:14px;max-height:calc(100vh - 28px);overflow:auto}
 h3{margin:0 0 9px;font:800 11px/1 'JetBrains Mono',monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--sig)}
 .c{margin-bottom:10px}.c label{display:flex;justify-content:space-between;font-size:12.5px;color:var(--dim);font-weight:600;margin-bottom:4px}
@@ -144,9 +144,9 @@ button:hover{border-color:var(--ent)}button.pri{background:linear-gradient(120de
 .g{border-top:1px dashed var(--ln);margin-top:12px;padding-top:12px}
 .zb{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.zb button{padding:7px 3px;font-size:12px}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-h2{font-size:22px;font-weight:900;letter-spacing:-.6px;margin:34px 20px 8px;max-width:1660px}
+h2{font-size:22px;font-weight:900;letter-spacing:-.6px;margin:34px 20px 8px;max-width:none}
 h2 span{color:var(--sig)}
-.dgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin:0 20px;max-width:1660px}
+.dgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin:0 20px;max-width:none}
 .dcard{background:linear-gradient(165deg,var(--ov),var(--sf));border:1px solid var(--ln);border-left:4px solid var(--acc,var(--ent));border-radius:13px;padding:14px}
 .dcard .d{font:700 11px/1 'JetBrains Mono',monospace;color:var(--acc,var(--ent));letter-spacing:.08em}
 .dcard h4{margin:7px 0 5px;font-size:15px;font-weight:800}
@@ -158,9 +158,9 @@ th{text-align:left;font:700 10.5px/1 'JetBrains Mono',monospace;letter-spacing:.
 td{padding:9px 10px;border-bottom:1px solid var(--ln);vertical-align:top}
 .sw2{display:inline-block;width:30px;border-top-width:3px;vertical-align:middle;margin-right:7px}
 .mono{font-family:'JetBrains Mono',monospace;font-size:12px}
-.tblw{margin:0 20px;max-width:1660px;overflow-x:auto;padding:4px 14px 14px}
-.note{margin:14px 20px 30px;color:var(--dim);font-size:12.5px;max-width:1100px}
-@media(max-width:1000px){.wrap{grid-template-columns:1fr}.p{position:static;max-height:none}#chart{height:860px}}
+.tblw{margin:0 20px;max-width:none;overflow-x:auto;padding:4px 14px 14px}
+.note{margin:14px 20px 30px;color:var(--dim);font-size:12.5px;max-width:none}
+@media(max-width:1000px){.wrap{grid-template-columns:1fr}.p{position:static;max-height:none}#chart{height:calc(100vh - 100px);min-height:420px}}
 </style></head><body>
 <nav class="appnav"><span class="brand">📊 Trubin November</span><span class="appitem">app</span><span class="appitem">📊 Таблица FIZ YUR</span><span class="appitem">🛡️ Хедж сигналы</span><span class="appitem">🤖 Trading Bot</span><span class="appitem">📖 FAQ</span><span class="appitem">🧩 Straddle Grid</span><span class="appitem">📈 Squeeze Bot</span><span class="appitem">🔧 Управление контрактами</span><span class="appitem">📊 VolumeAnalyze</span><span class="appitem">📈 moexmomentumbot sectors</span><span class="appitem">₿ momentumbot crypto</span><span class="appitem on">📈 Trubin November</span><span class="sp"></span><a href="#chartsec">График</a><a href="#dayssec">Дни</a><a href="#legendsec">Легенда</a></nav>
 <header><div class="k">MOEX · реальные данные futoi.db · __RT__</div>
@@ -374,152 +374,93 @@ $('allr').onclick=()=>{S.d0=null;S.d1=null;$('d0').value='';$('d1').value='';ref
 defaultRange();computeView();refreshRange();tabs();chips();days();legend();evSel();sync();draw();setWide();
 addEventListener('resize',()=>{Plotly.Plots.resize('chart');setWide();});
 
-/* [ADD] Физики — правила 1:1 из app.py (674–730):
-   порог по СЧЁТАМ, фильтр |контрактов| >= k*|счетов|,
-   buy (лонг физиков) — НАД high, sell (шорт физиков) — ПОД low.
-   Панель размещается ТОЛЬКО в левой колонке, сразу после группы «Сценарий». */
+
+/* [ADD] Компактный вид + Физики. Разметка НЕ удаляется: сценарий прячется только здесь. */
 (function(){
-  var KEY='trubin_fiz_v3';
-  var F={bp:0,sp:0,bm:0,sm:0,thr:50,k:1.5};
-  try{var o=JSON.parse(localStorage.getItem(KEY)||'{}');for(var q in o)F[q]=o[q];}catch(e){}
-  F.lbl=1; F.dyn=1;
-  var aside=document.querySelector('aside'); if(!aside)return;
-  var BUY='#26A69A', SELL='#EF5350';
-  var css=document.createElement('style');
-  css.textContent=
+  var st=document.createElement('style');
+  st.textContent='.appnav{display:none !important}body{padding-top:0 !important}'+
+   'header{display:none !important}.chips{display:none !important}'+
+   '.tabs{padding:0 0 10px !important;margin:0 !important}.wrap{padding-top:10px !important}'+
    '.fizgrp{margin-bottom:14px;padding-bottom:12px;border-bottom:1px dashed var(--ln)}'+
    '.fizgrp h3{margin:0 0 8px;font:800 11px/1 Inter,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}'+
    '.fizgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0}'+
-   '.fizbtn{font:800 11.5px Inter,sans-serif;padding:9px 6px;border-radius:9px;border:1px solid var(--ln);background:var(--ov);color:var(--dim);cursor:pointer;margin:0;transition:.15s}'+
-   '.fizbtn:hover{filter:brightness(1.18)}'+
+   '.fizbtn{font:800 11.5px Inter,sans-serif;padding:9px 6px;border-radius:9px;border:1px solid var(--ln);background:var(--ov);color:var(--dim);cursor:pointer;margin:0}'+
    '.fizbtn.on{color:#04070e;border-color:transparent}'+
    '.fizbtn[data-f="bp"].on,.fizbtn[data-f="bm"].on{background:linear-gradient(120deg,#26A69A,#00e5a0)}'+
    '.fizbtn[data-f="sp"].on,.fizbtn[data-f="sm"].on{background:linear-gradient(120deg,#EF5350,#ff3b5c)}'+
    '.fizgrp label{display:flex;justify-content:space-between;font:600 12px Inter,sans-serif;margin:8px 0 4px;color:var(--tx)}'+
-   '.fizgrp label b{color:var(--otc);font-variant-numeric:tabular-nums}'+
+   '.fizgrp label b{color:var(--otc)}'+
    '.fizgrp input[type=range]{width:100%;accent-color:var(--otc);height:22px}'+
    '.fizreset{width:100%;font:800 11.5px Inter,sans-serif;padding:8px;border-radius:9px;border:1px solid var(--ln);background:var(--ov);color:var(--tx);cursor:pointer;margin-top:8px}'+
-   '.fizhint{font:600 11px/1.5 Inter,sans-serif;color:var(--dim);margin-top:8px}'+
-   '.fizhint b{color:var(--otc)}';
-  document.head.appendChild(css);
-
-  var g=document.createElement('div'); g.className='g fizgrp';
+   '.fizhint{font:600 11px/1.5 Inter,sans-serif;color:var(--dim);margin-top:8px}.fizhint b{color:var(--otc)}';
+  document.head.appendChild(st);
+  var aside=document.querySelector('aside');
+  function scen(){var gs=aside?aside.querySelectorAll('.g'):[];
+    for(var i=0;i<gs.length;i++){var h=gs[i].querySelector('h3');
+      if(h&&/сценар/i.test(h.textContent||''))return gs[i];}return null;}
+  function moveTabs(){var t=document.getElementById('tabs');
+    if(t&&aside&&t.parentNode!==aside)aside.insertBefore(t,aside.firstChild);}
+  var KEY='trubin_fiz_v3',F={bp:0,sp:0,bm:0,sm:0,thr:50,k:1.5};
+  try{var o=JSON.parse(localStorage.getItem(KEY)||'{}');for(var q in o)F[q]=o[q];}catch(e){}
+  var g=document.createElement('div');g.className='g fizgrp';
   g.innerHTML='<h3>Физики · открытие / закрытие</h3><div class="fizgrid">'+
-    '<button class="fizbtn" data-f="bp">🟢 Ф buy +</button>'+
-    '<button class="fizbtn" data-f="sp">🔴 Ф sell +</button>'+
-    '<button class="fizbtn" data-f="bm">🟢 Ф buy −</button>'+
-    '<button class="fizbtn" data-f="sm">🔴 Ф sell −</button></div>'+
-    '<label>Порог счетов <b id="lfthr">'+F.thr+'</b></label>'+
-    '<input type="range" id="fthr" min="10" max="200" step="5" value="'+F.thr+'">'+
-    '<label>Контрактов на счёт ≥ <b id="lfk">'+F.k+'</b></label>'+
-    '<input type="range" id="fk" min="1" max="5" step="0.1" value="'+F.k+'">'+
-    '<button class="fizreset" id="freset">✖ Сбросить физиков</button>'+
-    '<div class="fizhint" id="fhint">кнопки выключены</div>';
-
-  /* размещение: только внутри aside, сразу после группы «Сценарий» */
-  function anchorEl(){
-    var gs=aside.querySelectorAll('.g');
-    for(var i=0;i<gs.length;i++){
-      if(gs[i]===g)continue;
-      var h=gs[i].querySelector('h3,h2,h4');
-      if(h&&/сценар/i.test(h.textContent||''))return gs[i];
-    }
-    for(var j=0;j<gs.length;j++){if(gs[j]!==g)return gs[j];}
-    return null;
-  }
-  function place(){
-    var a=anchorEl();
-    if(a&&a.parentNode===aside){
-      if(g.previousElementSibling!==a||g.parentNode!==aside)aside.insertBefore(g,a.nextSibling);
-    }else if(g.parentNode!==aside){aside.appendChild(g);}
-  }
-  place();
-  [120,400,900,1800].forEach(function(t){setTimeout(place,t);});
-
-  function save(){try{localStorage.setItem(KEY,JSON.stringify({bp:F.bp,sp:F.sp,bm:F.bm,sm:F.sm,thr:F.thr,k:F.k}));}catch(e){}}
+   '<button class="fizbtn" data-f="bp">🟢 Ф buy +</button><button class="fizbtn" data-f="sp">🔴 Ф sell +</button>'+
+   '<button class="fizbtn" data-f="bm">🟢 Ф buy −</button><button class="fizbtn" data-f="sm">🔴 Ф sell −</button></div>'+
+   '<label>Порог счетов <b id="lfthr">'+F.thr+'</b></label><input type="range" id="fthr" min="10" max="200" step="5" value="'+F.thr+'">'+
+   '<label>Контрактов на счёт ≥ <b id="lfk">'+F.k+'</b></label><input type="range" id="fk" min="1" max="5" step="0.1" value="'+F.k+'">'+
+   '<button class="fizreset" id="freset">✖ Сбросить физиков</button><div class="fizhint" id="fhint">кнопки выключены</div>';
+  function place(){if(!aside)return;var sc=scen();if(sc)sc.style.display='none';
+    var a=sc||aside.querySelector('.g');
+    if(a&&a.parentNode===aside)aside.insertBefore(g,a.nextSibling);else aside.appendChild(g);moveTabs();}
+  function save(){try{localStorage.setItem(KEY,JSON.stringify(F));}catch(e){}}
   function paint(){Array.prototype.forEach.call(g.querySelectorAll('.fizbtn'),function(b){b.classList.toggle('on',!!F[b.dataset.f]);});}
   function any(){return F.bp||F.sp||F.bm||F.sm;}
-  function hint(t){var h=document.getElementById('fhint'); if(h)h.innerHTML=t;}
-
-  function collect(){
-    if(typeof CUR==='undefined'||!CUR||!CUR.bars||!CUR.bars.length)return null;
-    var B=CUR.bars, lo=Infinity, hi=-Infinity, i;
+  function collect(){if(typeof CUR==='undefined'||!CUR||!CUR.bars||!CUR.bars.length)return null;
+    var B=CUR.bars,lo=Infinity,hi=-Infinity,i;
     for(i=0;i<B.length;i++){if(B[i].l<lo)lo=B[i].l;if(B[i].h>hi)hi=B[i].h;}
-    var gap=(hi-lo)*0.035||1, maxC=1;
-    for(i=0;i<B.length;i++){
-      var a=Math.abs(B[i].fl||0), b2=Math.abs(B[i].fs||0);
-      if(a>maxC)maxC=a; if(b2>maxC)maxC=b2;
-    }
-    var defs=[['bp','fln','fl', 1,'triangle-up',  BUY,'Ф buy +', 'top center'],
-              ['bm','fln','fl',-1,'triangle-down',BUY,'Ф buy −', 'top center'],
-              ['sp','fsn','fs', 1,'triangle-down',SELL,'Ф sell +','bottom center'],
-              ['sm','fsn','fs',-1,'triangle-up',  SELL,'Ф sell −','bottom center']];
-    var out=[], counts={};
-    defs.forEach(function(d){
-      var x=[],y=[],cd=[],tx=[],sz=[];
-      if(F[d[0]]){
-        for(var j=0;j<B.length;j++){
-          var b=B[j], n=b[d[1]], c=b[d[2]];
-          if(n===null||n===undefined||c===null||c===undefined)continue;
-          if(d[3]>0){ if(n < F.thr) continue; } else { if(n > -F.thr) continue; }
-          if(Math.abs(c) < F.k*Math.abs(n)) continue;
-          var isLong=(d[0]==='bp'||d[0]==='bm');
-          x.push(j); y.push(isLong ? b.h+gap : b.l-gap);
-          cd.push([n,c,b.t]); tx.push(String(n));
-          sz.push(Math.round(8+12*Math.sqrt(Math.abs(c)/maxC)));
-        }
-      }
-      counts[d[0]]=x.length;
-      if(!x.length)return;
-      out.push({type:'scatter',mode:'markers+text',x:x,y:y,name:'FIZ:'+d[0],
-        text:tx,textposition:d[7],textfont:{size:9,color:d[5],family:'Inter'},
-        marker:{symbol:d[4],color:d[5],size:sz,line:{color:'#04070e',width:1}},
-        customdata:cd,showlegend:false,
-        hovertemplate:d[6]+' %{customdata[0]} счетов<br>контракты %{customdata[1]}<br>%{customdata[2]}<extra></extra>'});
-    });
-    return {traces:out,counts:counts};
-  }
-
-  function addFiz(){
-    var gd=document.getElementById('chart'); if(!gd)return;
-    var r=collect(); if(!r)return;
-    var tot=r.counts.bp+r.counts.sp+r.counts.bm+r.counts.sm;
-    hint(any()
-      ? ('buy+ <b>'+r.counts.bp+'</b> · sell+ <b>'+r.counts.sp+'</b> · buy− <b>'+r.counts.bm+'</b> · sell− <b>'+r.counts.sm+'</b><br>всего <b>'+tot+'</b> · порог '+F.thr+' счетов, контрактов ≥ '+F.k+'×')
-      : 'кнопки выключены');
-    if(r.traces.length)Plotly.addTraces(gd,r.traces);
-  }
-
+    var gap=(hi-lo)*0.035||1,maxC=1;
+    for(i=0;i<B.length;i++){var a=Math.abs(B[i].fl||0),b2=Math.abs(B[i].fs||0);if(a>maxC)maxC=a;if(b2>maxC)maxC=b2;}
+    var defs=[['bp','fln','fl',1,'triangle-up','#26A69A','Ф buy +','top center'],
+              ['bm','fln','fl',-1,'triangle-down','#26A69A','Ф buy −','top center'],
+              ['sp','fsn','fs',1,'triangle-down','#EF5350','Ф sell +','bottom center'],
+              ['sm','fsn','fs',-1,'triangle-up','#EF5350','Ф sell −','bottom center']];
+    var out=[],c={};
+    defs.forEach(function(d){var x=[],y=[],cd=[],tx=[],sz=[];
+      if(F[d[0]])for(var j=0;j<B.length;j++){var b=B[j],n=b[d[1]],cc=b[d[2]];
+        if(n==null||cc==null)continue;
+        if(d[3]>0){if(n<F.thr)continue;}else{if(n>-F.thr)continue;}
+        if(Math.abs(cc)<F.k*Math.abs(n))continue;
+        var isL=(d[0]==='bp'||d[0]==='bm');
+        x.push(j);y.push(isL?b.h+gap:b.l-gap);cd.push([n,cc,b.t]);tx.push(String(n));
+        sz.push(Math.round(8+12*Math.sqrt(Math.abs(cc)/maxC)));}
+      c[d[0]]=x.length;if(!x.length)return;
+      out.push({type:'scatter',mode:'markers+text',x:x,y:y,name:'FIZ:'+d[0],text:tx,textposition:d[7],
+        textfont:{size:9,color:d[5],family:'Inter'},
+        marker:{symbol:d[4],color:d[5],size:sz,line:{color:'#04070e',width:1}},customdata:cd,showlegend:false,
+        hovertemplate:d[6]+' %{customdata[0]} счетов<br>контракты %{customdata[1]}<br>%{customdata[2]}<extra></extra>'});});
+    return {t:out,c:c};}
+  function addFiz(){var gd=document.getElementById('chart');if(!gd)return;var r=collect();if(!r)return;
+    var tot=r.c.bp+r.c.sp+r.c.bm+r.c.sm,h=document.getElementById('fhint');
+    if(h)h.innerHTML=any()?('buy+ <b>'+r.c.bp+'</b> · sell+ <b>'+r.c.sp+'</b> · buy− <b>'+r.c.bm+'</b> · sell− <b>'+r.c.sm+'</b><br>всего <b>'+tot+'</b>'):'кнопки выключены';
+    if(r.t.length)Plotly.addTraces(gd,r.t);}
   var busy=false;
-  function handler(){
-    place();
-    if(busy||!any())return;
-    var gd=document.getElementById('chart'); if(!gd||!gd.data)return;
-    for(var i=0;i<gd.data.length;i++){if((gd.data[i].name||'').indexOf('FIZ:')===0)return;}
-    busy=true; try{addFiz();} finally{busy=false;}
-  }
-  function rebuild(){
-    var gd=document.getElementById('chart'); if(!gd||!gd.data)return;
+  function handler(){place();if(busy||!any())return;var gd=document.getElementById('chart');if(!gd||!gd.data)return;
+    for(var i=0;i<gd.data.length;i++)if((gd.data[i].name||'').indexOf('FIZ:')===0)return;
+    busy=true;try{addFiz();}finally{busy=false;}}
+  function rebuild(){var gd=document.getElementById('chart');if(!gd||!gd.data)return;
     var keep=gd.data.filter(function(t){return (t.name||'').indexOf('FIZ:')!==0;});
-    busy=true;
-    Plotly.react(gd,keep,gd.layout,gd._context).then(function(){busy=false;handler();});
-  }
-  var deb=null;
-  function later(){if(deb)clearTimeout(deb);deb=setTimeout(rebuild,70);}
-
-  var tries=0;
-  function attach(){
-    var gd=document.getElementById('chart');
-    if(gd&&typeof gd.on==='function'){gd.on('plotly_afterplot',handler);handler();}
-    else if(tries++<50){setTimeout(attach,200);}
-  }
+    busy=true;Plotly.react(gd,keep,gd.layout,gd._context).then(function(){busy=false;handler();});}
+  var deb=null;function later(){if(deb)clearTimeout(deb);deb=setTimeout(rebuild,70);}
   Array.prototype.forEach.call(g.querySelectorAll('.fizbtn'),function(b){
-    b.onclick=function(){F[b.dataset.f]=F[b.dataset.f]?0:1;save();paint();rebuild();};
-  });
-  document.getElementById('fthr').oninput=function(e){F.thr=+e.target.value;document.getElementById('lfthr').textContent=F.thr;save();later();};
-  document.getElementById('fk').oninput=function(e){F.k=+e.target.value;document.getElementById('lfk').textContent=F.k;save();later();};
-  document.getElementById('freset').onclick=function(){F.bp=F.sp=F.bm=F.sm=0;save();paint();rebuild();hint('кнопки выключены');};
-  paint();attach();
+    b.onclick=function(){F[b.dataset.f]=F[b.dataset.f]?0:1;save();paint();rebuild();};});
+  g.querySelector('#fthr').oninput=function(e){F.thr=+e.target.value;g.querySelector('#lfthr').textContent=F.thr;save();later();};
+  g.querySelector('#fk').oninput=function(e){F.k=+e.target.value;g.querySelector('#lfk').textContent=F.k;save();later();};
+  g.querySelector('#freset').onclick=function(){F.bp=F.sp=F.bm=F.sm=0;save();paint();rebuild();};
+  try{if(typeof S!=='undefined')S.mk='none';}catch(e){}
+  place();paint();[150,500,1200].forEach(function(ms){setTimeout(place,ms);});
+  var tries=0;(function attach(){var gd=document.getElementById('chart');
+    if(gd&&typeof gd.on==='function'){gd.on('plotly_afterplot',handler);handler();}
+    else if(tries++<50)setTimeout(attach,200);})();
 })();
 
 </script></body></html>"""

@@ -146,7 +146,7 @@ with st.sidebar:
     st.caption('Даты задают, что генерируется из БД. Внутренние даты графика zoomят внутри окна.')
     auto = st.checkbox('Автообновление', value=True, key='tn_auto')
     iv = st.slider('Интервал, с', 30, 900, 300, 30, key='tn_iv')
-    height = st.slider('Высота графика, px', 600, 2600, 950, 50, key='tn_h')
+    height = st.slider('Высота графика, px', 600, 2600, 1600, 50, key='tn_h')
     full = st.checkbox('На весь экран (без полей)', value=True, key='tn_full')
     show_status = st.checkbox('Панель свежести', value=True, key='tn_status')
     preserve = st.checkbox('Сохранять вкладку/ТФ', value=True, key='tn_pres')
