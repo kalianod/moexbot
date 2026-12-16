@@ -46,7 +46,7 @@ st.markdown("Будет выполнен патч всех файлов конф
 
 col1, col2 = st.columns([1, 2])
 with col1:
-    new_symbol = st.text_input("Тикер контракта (например, NGX6):", max_chars=10).strip().upper()
+    new_symbol = st.text_input("Тикер контракта (например, NGX6):", max_chars=10).strip()
 with col2:
     backfill_days = st.slider("Дней истории для загрузки:", min_value=1, max_value=60, value=5)
 
@@ -84,7 +84,7 @@ else:
     
     st.markdown("---")
     st.warning("⚠️ Для подтверждения удаления введите название контракта в поле ниже:")
-    confirm_input = st.text_input(f"Введите '{symbol_to_remove}' для подтверждения:", key="confirm_del").strip().upper()
+    confirm_input = st.text_input(f"Введите '{symbol_to_remove}' для подтверждения:", key="confirm_del").strip()
     
     delete_disabled = (confirm_input != symbol_to_remove)
     

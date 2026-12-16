@@ -266,5 +266,50 @@
       "db_records_deleted": 0,
       "errors": []
     }
+  },
+  {
+    "timestamp": "2026-12-16T15:05:50.262108",
+    "action": "ADD",
+    "symbol": "SIH7",
+    "details": {
+      "backfill_days": 5,
+      "files_changed": 12,
+      "errors": [
+        "backfill_bar_stats: kalian/moexbot/venv/lib/python3.12/site-packages/moexalgo/__init__.py\", line 79, in resolve\n    raise LookupError(f\"Unrecognized ticker' name '{secid}'\")\nLookupError: Unrecognized ticker' name 'SIH7'\n"
+      ]
+    }
+  },
+  {
+    "timestamp": "2026-12-16T15:07:10.545736",
+    "action": "ADD",
+    "symbol": "CRH7",
+    "details": {
+      "backfill_days": 5,
+      "files_changed": 12,
+      "errors": [
+        "backfill_bar_stats: kalian/moexbot/venv/lib/python3.12/site-packages/moexalgo/__init__.py\", line 79, in resolve\n    raise LookupError(f\"Unrecognized ticker' name '{secid}'\")\nLookupError: Unrecognized ticker' name 'SIH7'\n"
+      ]
+    }
+  },
+  {
+    "timestamp": "2026-12-16T15:14:08.055632",
+    "action": "REMOVE",
+    "symbol": "SIH7",
+    "details": {
+      "clean_db": false,
+      "files_changed": 12,
+      "db_records_deleted": 0,
+      "errors": []
+    }
+  },
+  {
+    "timestamp": "2026-12-16T15:15:31.343465",
+    "action": "ADD_FILES_ONLY",
+    "symbol": "SiH7",
+    "details": {
+      "backfill_days": 5,
+      "files_changed": 12,
+      "errors": []
+    }
   }
 ]

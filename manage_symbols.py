@@ -125,6 +125,27 @@ def symbol_exists_in_api(symbol, lookback_days=3):
         return False, f"Ошибка ISS: {str(e)[:200]}"
 
 
+
+def canonical_secid(symbol):
+    """[FIX 2026-12-16 case] Точный SECID с биржи.
+
+    moexalgo регистрозависим: 'SIH7' даёт LookupError, работает только 'SiH7'.
+    Поиск ISS регистронезависим, поэтому он пропускал неверный регистр.
+    У фьючерсов MOEX 'Si' пишется со строчной, остальные коды заглавными.
+    """
+    import requests
+    url = 'https://iss.moex.com/iss/engines/futures/markets/forts/securities.json'
+    try:
+        r = requests.get(url, params={'q': symbol, 'iss.meta': 'off',
+                                      'iss.only': 'securities'}, timeout=15)
+        if r.status_code == 200:
+            for row in r.json().get('securities', {}).get('data', []):
+                if str(row[0]).upper() == str(symbol).upper():
+                    return str(row[0])
+    except Exception:
+        pass
+    return symbol
+
 def _db_execute_with_retry(conn, sql, params=(), max_attempts=5, delay=1.0):
     """Выполняет SQL (execute) с retry на database is locked."""
     for attempt in range(max_attempts):
@@ -392,6 +413,7 @@ def backfill_futoi_for_symbol(symbol, days):
 
 def add_symbol(symbol, backfill_days=5, dry_run=False, run_backfill=True):
     """Добавляет символ во все файлы и (опционально) запускает backfill."""
+    symbol = canonical_secid(symbol)  # [FIX 2026-12-16 case]
     results = {
         'symbol': symbol,
         'dry_run': dry_run,
