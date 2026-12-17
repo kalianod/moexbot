@@ -53,3 +53,9 @@ _removed_*/
 .trubin_refresh_state.json
 .trubin_refresh.lock
 *.py.bak_*
+chain_SiZ6.csv
+chain_SiH7.csv
+chain_atm.csv
+fiz_option_real.csv
+fiz_option_grid.csv
+moex_options_chain.csv
