@@ -62,3 +62,4 @@ moex_options_chain.csv
 adx_rising_grid.csv
 fiz_smooth_avg.csv
 fiz_tp_sweep.csv
+fiz_intraday_entry.csv
