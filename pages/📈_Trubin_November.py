@@ -47,8 +47,8 @@ def bounds():
     con = sqlite3.connect(DB_PATH)
     try:
         c = con.cursor()
-        lo = c.execute("SELECT MIN(begin) FROM candles_cache WHERE period='5min' AND symbol IN (?,?)", SYMS).fetchone()[0]
-        hi = c.execute("SELECT MAX(begin) FROM candles_cache WHERE period='5min' AND symbol IN (?,?)", SYMS).fetchone()[0]
+        lo = c.execute(f"SELECT MIN(begin) FROM candles_cache WHERE period='5min' AND symbol IN ({PH})", SYMS).fetchone()[0]
+        hi = c.execute(f"SELECT MAX(begin) FROM candles_cache WHERE period='5min' AND symbol IN ({PH})", SYMS).fetchone()[0]
         return dt.date.fromisoformat(lo[:10]), dt.date.fromisoformat(hi[:10])
     finally:
         con.close()
@@ -60,9 +60,9 @@ def version(d0, d1):
     con = sqlite3.connect(DB_PATH)
     try:
         c = con.cursor()
-        cx = c.execute("SELECT MAX(begin) FROM candles_cache WHERE period='5min' AND symbol IN (?,?) "
+        cx = c.execute(f"SELECT MAX(begin) FROM candles_cache WHERE period='5min' AND symbol IN ({PH}) "
                        "AND begin>=? AND begin<=?", (*SYMS, d0, d1 + ' 23:59:59')).fetchone()[0] or ''
-        bx = c.execute("SELECT MAX(bar_ts) FROM trubin_bars WHERE symbol IN (?,?) "
+        bx = c.execute(f"SELECT MAX(bar_ts) FROM trubin_bars WHERE symbol IN ({PH}) "
                        "AND bar_ts>=? AND bar_ts<=?", (*SYMS, d0, d1 + ' 23:59:59')).fetchone()[0] or ''
         return cx + '|' + bx
     finally:
@@ -74,7 +74,7 @@ def window_bars(d0, d1):
     con = sqlite3.connect(DB_PATH)
     try:
         return con.cursor().execute(
-            "SELECT COUNT(*) FROM candles_cache WHERE period='5min' AND symbol IN (?,?) "
+            f"SELECT COUNT(*) FROM candles_cache WHERE period='5min' AND symbol IN ({PH}) "
             "AND begin>=? AND begin<=?", (*SYMS, d0, d1 + ' 23:59:59')).fetchone()[0]
     finally:
         con.close()
@@ -139,6 +139,7 @@ _pick = st.sidebar.selectbox('Инструмент', _available_syms(), index=0,
 if st.session_state.get('tn_sym_prev') != _pick:
     st.cache_data.clear(); st.session_state.tn_sym_prev = _pick
 SYMS = (_pick,)
+PH = ','.join('?' * len(SYMS))
 LO, HI = bounds()
 today = min(dt.date.today(), HI)  # [FIX] не выходим за последний день с данными
 
