@@ -23,11 +23,18 @@ SYMBOLS = ('SiZ6', 'CRZ6')
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--window', type=int, default=7, help='сколько последних дней проверять')
+ap.add_argument('--symbols', nargs='+', default=None)
 ap.add_argument('--dry-run', action='store_true')
 ap.add_argument('--no-today', action='store_true', help='не пересчитывать текущие сутки')
 ap.add_argument('--force-html', action='store_true', help='пересобрать HTML даже без новых данных')
 ap.add_argument('--full-html', action='store_true', help='пересобрать полный trubin_app_page.html (запасной вариант)')
 A = ap.parse_args()
+if A.symbols:
+    SYMBOLS = tuple(A.symbols)
+PH = ','.join('?' * len(SYMBOLS))
+_TAG = ('_' + '_'.join(SYMBOLS)) if A.symbols else ''
+LOCK = ROOT / ('.trubin_refresh' + _TAG + '.lock')
+STATE = ROOT / ('.trubin_refresh_state' + _TAG + '.json')
 
 
 def log(m):
@@ -41,19 +48,19 @@ def con_ro():
 def candle_days(since):
     c = con_ro().cursor()
     q = ("SELECT DISTINCT substr(begin,1,10) d FROM candles_cache "
-         "WHERE period='5min' AND symbol IN (?,?) AND substr(begin,1,10)>=? ORDER BY d")
+         f"WHERE period='5min' AND symbol IN ({PH}) AND substr(begin,1,10)>=? ORDER BY d")
     return [r[0] for r in c.execute(q, (*SYMBOLS, since))]
 
 
 def have_days(table, col, since):
     c = con_ro().cursor()
     expr = f"substr({col},1,10)" if col != 'tradedate' else 'tradedate'
-    q = f"SELECT DISTINCT {expr} d FROM {table} WHERE symbol IN (?,?) AND {expr}>=?"
+    q = f"SELECT DISTINCT {expr} d FROM {table} WHERE symbol IN ({PH}) AND {expr}>=?"
     return {r[0] for r in c.execute(q, (*SYMBOLS, since))}
 
 
 def run(script, day):
-    cmd = [PY, str(ROOT / script), '--from', day, '--to', day]
+    cmd = [PY, str(ROOT / script), '--from', day, '--to', day, '--symbols', *SYMBOLS]
     r = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=900)
     tail = (r.stdout or '').strip().splitlines()
     log(f'  {script} {day}: rc={r.returncode} {tail[-1] if tail else ""}')
@@ -74,10 +81,10 @@ def purge_today(day):
         if 'symbol' not in cols:
             continue
         if 'tradedate' in cols:
-            n = cur.execute(f"DELETE FROM {t} WHERE symbol IN (?,?) AND tradedate=?",
+            n = cur.execute(f"DELETE FROM {t} WHERE symbol IN ({PH}) AND tradedate=?",
                             (*SYMBOLS, day)).rowcount
         elif 'bar_ts' in cols:
-            n = cur.execute(f"DELETE FROM {t} WHERE symbol IN (?,?) AND substr(bar_ts,1,10)=?",
+            n = cur.execute(f"DELETE FROM {t} WHERE symbol IN ({PH}) AND substr(bar_ts,1,10)=?",
                             (*SYMBOLS, day)).rowcount
         else:
             continue
@@ -116,8 +123,8 @@ def main():
     if (not A.no_today) and (today in days):
         c = con_ro().cursor()
         cx = c.execute("SELECT MAX(begin) FROM candles_cache WHERE period='5min' "
-                       "AND symbol IN (?,?) AND substr(begin,1,10)=?", (*SYMBOLS, today)).fetchone()[0]
-        bx = c.execute("SELECT MAX(bar_ts) FROM trubin_bars WHERE symbol IN (?,?) "
+                       f"AND symbol IN ({PH}) AND substr(begin,1,10)=?", (*SYMBOLS, today)).fetchone()[0]
+        bx = c.execute(f"SELECT MAX(bar_ts) FROM trubin_bars WHERE symbol IN ({PH}) "
                        "AND substr(bar_ts,1,10)=?", (*SYMBOLS, today)).fetchone()[0]
         # [FIX] бары системно отстают от свечей, поэтому сравниваем не cx>bx,
         # а сдвиг входа с прошлого прогона (иначе пересчёт вечный)
