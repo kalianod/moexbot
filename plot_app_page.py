@@ -14,6 +14,7 @@ ap = argparse.ArgumentParser(description='График-декодер по дн�
 ap.add_argument('--from', dest='a', default='2026-01-01')
 ap.add_argument('--to', dest='b', default='2026-12-31')
 ap.add_argument('--out', default=None)
+ap.add_argument('--symbols', nargs='+', default=None)
 ap.add_argument('--days', default=None, help='явный список дней через запятую, напр. 2026-11-19,2026-11-20,2026-11-23')
 A = ap.parse_args()
 SYMS = ['SiZ6', 'CRZ6']
@@ -23,6 +24,10 @@ RT = 'Trubin · весь срок контракта · SiZ6 / CRZ6'
 RH = 'SiZ6 и CRZ6 · весь срок контракта · диапазон и таймфрейм выбираются вручную'
 con = sqlite3.connect(DB)
 DATA = {}
+if getattr(A, 'symbols', None):
+    SYMS = list(A.symbols)
+RT = 'Trubin · ' + ' / '.join(SYMS)
+RH = ' и '.join(SYMS) + ' · диапазон и таймфрейм выбираются вручную'
 for sym in SYMS:
     ph = ','.join('?' * len(DAYS))
     cd = pd.read_sql_query(f"SELECT begin,open,high,low,close,volume FROM candles_cache "

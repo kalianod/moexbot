@@ -31,6 +31,17 @@ KEEP = 12
 SYMS = ('SiZ6', 'CRZ6')
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def _available_syms():
+    con = sqlite3.connect(DB_PATH)
+    try:
+        rows = [r[0] for r in con.execute("SELECT DISTINCT symbol FROM candles_cache WHERE period='5min'")]
+    finally:
+        con.close()
+    pref = ['SiH7','CRH7','SiZ6','CRZ6']
+    return [x for x in pref if x in rows] + sorted(x for x in rows if x not in pref) or ['SiZ6']
+
+
 @st.cache_data(ttl=60, show_spinner=False)
 def bounds():
     con = sqlite3.connect(DB_PATH)
@@ -89,8 +100,8 @@ def layers():
 def cache_path(d0, d1, ver):
     # [FIX] mtime генератора в ключе: правки шаблона сразу инвалидируют кэш окон
     gmv = str(int(GEN.stat().st_mtime))
-    k = hashlib.md5(f'{d0}|{d1}|{ver}|{gmv}'.encode()).hexdigest()[:10]
-    return CACHE / f'trubin_{d0}_{d1}_{k}.html'
+    k = hashlib.md5(f'{SYMS[0]}|{d0}|{d1}|{ver}|{gmv}'.encode()).hexdigest()[:10]
+    return CACHE / f'trubin_{SYMS[0]}_{d0}_{d1}_{k}.html'
 
 
 def prune():
@@ -123,11 +134,15 @@ _PRESERVE_JS = """
 </script>
 """
 
+st.sidebar.markdown('### 📈 Trubin November')
+_pick = st.sidebar.selectbox('Инструмент', _available_syms(), index=0, key='tn_sym')
+if st.session_state.get('tn_sym_prev') != _pick:
+    st.cache_data.clear(); st.session_state.tn_sym_prev = _pick
+SYMS = (_pick,)
 LO, HI = bounds()
-today = dt.date.today()
+today = min(dt.date.today(), HI)  # [FIX] не выходим за последний день с данными
 
 with st.sidebar:
-    st.markdown('### 📈 Trubin November')
     preset = st.selectbox('Диапазон данных', ['7 дней', '30 дней', '90 дней', 'Весь срок', 'Свой'], key='tn_preset')
     if st.session_state.get('tn_prev') != preset:
         if preset == '7 дней':
@@ -141,6 +156,11 @@ with st.sidebar:
         st.session_state.tn_prev = preset
     if 'tn_d0' not in st.session_state:
         st.session_state.tn_d0, st.session_state.tn_d1 = max(LO, today - dt.timedelta(days=6)), today
+    # [FIX] зажимаем сохранённые даты в диапазон данных, иначе Streamlit падает
+    for _k in ('tn_d0', 'tn_d1'):
+        _v = st.session_state.get(_k)
+        if isinstance(_v, dt.date):
+            st.session_state[_k] = min(max(_v, LO), HI)
     d0 = st.date_input('С', key='tn_d0', min_value=LO, max_value=HI)
     d1 = st.date_input('По', key='tn_d1', min_value=LO, max_value=HI)
     st.caption('Даты задают, что генерируется из БД. Внутренние даты графика zoomят внутри окна.')
@@ -175,7 +195,7 @@ gen_sec = None
 if not path.exists():
     with st.spinner(f'Генерация диапазона {s0} … {s1} из БД…'):
         t0 = time.time()
-        r = subprocess.run([PY, str(GEN), '--from', s0, '--to', s1, '--out', str(path.relative_to(ROOT))],
+        r = subprocess.run([PY, str(GEN), '--from', s0, '--to', s1, '--out', str(path.relative_to(ROOT)), '--symbols', SYMS[0]],
                            cwd=str(ROOT), capture_output=True, text=True, timeout=900)
         gen_sec = time.time() - t0
         if r.returncode != 0 or not path.exists():

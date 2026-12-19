@@ -1,0 +1,2 @@
+nohup /home/kalian/moexbot/venv/bin/python3 /home/kalian/moexbot/venv/bin/streamlit run /home/kalian/moexbot/app.py --server.port 8501 --server.address 127.0.0.1 --server.headless true >> logs/restart.log 2>&1 &
+nohup /home/kalian/moexbot/venv/bin/python3 /home/kalian/moexbot/venv/bin/streamlit run /home/kalian/moexbot/app.py --server.port 8502 --server.address 127.0.0.1 --server.headless true >> logs/restart.log 2>&1 &
