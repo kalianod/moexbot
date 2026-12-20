@@ -27,6 +27,18 @@ DDL = ["""CREATE TABLE IF NOT EXISTS trubin_daily(
  d_cnt REAL, d_num REAL, ratio REAL, base_avg REAL, v_min REAL,
  flag INTEGER, computed_at TEXT, UNIQUE(symbol,bar_ts,side))"""]
 
+
+def _parse_dt(df):
+    """[FIX dt] Разбор tradedate+tradetime, устойчивый к дробным секундам.
+
+    У части строк (например SiU6) tradetime приходит как '10:15:00.000000',
+    и строгий формат '%Y-%m-%d %H:%M:%S' падает с ValueError. Дробная часть
+    отбрасывается: точность снапшотов FUTOI — минута, субсекунды не значимы.
+    Для строк без дроби результат совпадает с прежним разбором."""
+    tt = df['tradetime'].astype(str).str.replace(r'\.\d+$', '', regex=True)
+    return pd.to_datetime(df['tradedate'].astype(str) + ' ' + tt,
+                          format='%Y-%m-%d %H:%M:%S')
+
 def pivot(df, keys):
     df = df.copy(); df['pos_short'] = df['pos_short'].abs()
     w = df.pivot_table(index=keys, columns='clgroup',
@@ -108,7 +120,7 @@ def main():
 
     # --- (б) СКРЫТЫЙ ЮРИК: КОНТРАКТЫ НА НОВЫЙ СЧЁТ ПРОТИВ БАЗОВОГО СРЕДНЕГО ---
     b = pivot(read(con, A.symbols, A.a, A.b), ['symbol','tradedate','tradetime'])
-    b['dt'] = pd.to_datetime(b.tradedate+' '+b.tradetime)
+    b['dt'] = _parse_dt(b)
     b = b.sort_values(['symbol','dt']); gb = b.groupby(['symbol','tradedate'], sort=False)
     for c in COLS: b['d_'+c] = gb[c].diff()
     wrows = []

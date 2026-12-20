@@ -64,3 +64,6 @@ fiz_smooth_avg.csv
 fiz_tp_sweep.csv
 fiz_intraday_entry.csv
 fiz_net_basis.csv
+fiz_net_basis_SiU6.csv
+fiz_netpos_veto_SiU6.csv
+fiz_netpos_veto.csv
