@@ -24,6 +24,7 @@ from backtest_yur_variants import (session_map, yur_sessions, whale_events,
                                    daily_variants, event_variants, exit_trade_full)
 from fiz_tp_sweep import sweep, pick, TPS
 from backtest_fiz_net_basis import add_bases, simulate_custom
+from backtest_fiz_netpos_veto import run as veto_run
 
 BASE = Path(__file__).resolve().parent
 DB = BASE / 'futoi.db'
@@ -473,7 +474,7 @@ padding:3px 8px;border-radius:20px;border:1px solid var(--ln);color:var(--dim)}
 <option value="beta_long">контроль: всегда лонг</option></select></div>
 <div class="row"><label>Метрика юрлиц</label><select id="ymet">
 <option value="cnt">контракты</option><option value="num">счета</option></select></div>
-<div class="row"><label>Порог юрлиц ×</label><input type="range" id="ymult" min="0" max="1.5" step="0.1" value="0"><output id="ymulto">0.0</output></div>
+<div class="row"><label>Порог юрлиц ×</label><input type="range" id="ymult" min="0" max="3" step="0.1" value="0"><output id="ymulto">0.0</output></div>
 <div class="row"><label>Мин. контрактов/счёт</label><input type="number" id="yratio" value="0" step="100" min="0"></div>
 <div class="row"><button id="yoverlap" class="on" style="flex:1">Перекрытие позиций</button></div></div>
 
@@ -553,7 +554,10 @@ padding:3px 8px;border-radius:20px;border:1px solid var(--ln);color:var(--dim)}
 <div class="scroll" style="max-height:230px"><table id="ybeta"></table></div></div>
 <div><div class="kicker">Суточные правила</div>
 <div class="scroll" style="max-height:230px"><table id="ydaily"></table></div></div></div>
-<div class="note" id="ynote"></div></div></section>
+<div class="note" id="ynote"></div>
+<div class="kicker" style="margin-top:12px">Вето против физиков: контроль подмены</div>
+<div class="note">База «нетто по открытым», порог физиков ×1.2. Проверка, не даёт ли выигрыш простое ограничение чистыми сутками юрлиц, и не случайно ли выброшены именно эти сделки.</div>
+<div class="scroll" style="max-height:260px;margin-top:8px"><table id="vetoctl"></table></div></div></section>
 
 <section id="journal" style="margin-top:24px"><div class="card rise">
 <h2>Журнал сделок</h2>
@@ -578,7 +582,7 @@ padding:3px 8px;border-radius:20px;border:1px solid var(--ln);color:var(--dim)}
 </div>
 
 <script>
-const DATA=__DATA__, REF=__REF__, SW=__SWEEP__, YB=__YBETA__, YD=__YDAILY__, META=__META__;
+const DATA=__DATA__, REF=__REF__, SW=__SWEEP__, YB=__YBETA__, YD=__YDAILY__, VT=__VETOCTL__, META=__META__;
 const $=id=>document.getElementById(id);
 const BASENAME={exp:'валовое, расширяющееся среднее',ema5:'валовое, EMA 5',
  ema10:'валовое, EMA 10',roll10:'валовое, скользящее 10',netpos:'нетто по открытым'};
@@ -951,7 +955,7 @@ const SWK=['сторона','вариант','тейк','сделок','попа
 let SWS={k:'тейк',d:1};
 function renderSweep(){
  const s=SW[SYM];
- if(!s||!s.grid.length){$('swnote').innerHTML='<div class="warn">Для '+SYM+' сетка пуста: сессий меньше разогрева.</div>';
+ if(!s||!s.grid.length){$('swnote').innerHTML='<div class="warn">Для '+SYM+' сетка пуста: сессий слишком мало для разделения train/test.</div>';
   ['swplot','maeplot'].forEach(i=>{try{Plotly.purge(i)}catch(e){}});$('swpick').innerHTML='';$('swtbl').innerHTML='';return;}
  const sides=[...new Set(s.grid.map(r=>r['сторона']))],vars=[...new Set(s.grid.map(r=>r['вариант']))];
  if(!$('swside').options.length){$('swside').innerHTML=sides.map(x=>`<option>${x}</option>`).join('');
@@ -1085,6 +1089,23 @@ function renderYur(){
   сессии: 12.12 и 13.12 относятся к сессии 14.12, поэтому суточные значения агрегированы по сессии.</div>`;
 }
 
+function renderVetoCtl(){
+ const rows=VT[SYM]||[];
+ if(!rows.length){$('vetoctl').innerHTML='<tbody><tr><td class="l note">нет данных</td></tr></tbody>';return;}
+ $('vetoctl').innerHTML='<thead><tr><th>тейк</th><th>порог юрлиц</th><th>сделок</th>'+
+  '<th>на сделку</th><th>все без вето</th><th>чистые без вето</th><th>случайное выбрасывание</th>'+
+  '<th>нуль 95%</th><th>p-value</th><th>худшая</th><th class="l">вывод</th></tr></thead><tbody>'+
+  rows.map(r=>{const good=r['p_value']<0.05;
+   return `<tr><td>${nf(r['тейк'])}</td><td>×${nf(r['порог_ю'],1)}</td><td>${r['сделок']}</td>
+   <td style="color:${r['на_сделку']>=0?CV('--bull'):CV('--bear')};font-weight:800">${nf(r['на_сделку'],1)}</td>
+   <td>${nf(r['все_без_вето'],1)}</td><td>${nf(r['чистые_без_вето'],1)}</td>
+   <td>${nf(r['случайное'],1)}</td><td>${nf(r['нуль_низ'],1)} … ${nf(r['нуль_верх'],1)}</td>
+   <td style="font-weight:800">${nf(r['p_value'],4)}</td>
+   <td style="color:${CV('--bear')}">${nf(r['худшая'])}</td>
+   <td class="l" style="color:${good?CV('--bull'):CV('--dim')};font-weight:800">${r['вывод']}</td></tr>`;}).join('')+
+  '</tbody>';
+}
+
 function legend(){
  const L=[['Свеча вверх',`<span class="g" style="background:${CV('--bull')}"></span>`,'закрытие ≥ открытия; 5 мин или агрегат'],
  ['Свеча вниз',`<span class="g" style="background:${CV('--bear')}"></span>`,'закрытие ниже открытия'],
@@ -1155,7 +1176,7 @@ function method(){
 }
 
 function refresh(){TR=allTrades(SYM,P());SEL=null;XR=null;AGC={};SESSIDX=null;
- comparison();method();renderSweep();renderYur();draw();}
+ comparison();method();renderSweep();renderYur();renderVetoCtl();draw();}
 function setSym(s){SYM=s;const S=DATA[s],d=t=>new Date(t*1000).toISOString().slice(0,10);
  $('d1').value=d(S.t[S.t.length-1]);$('d0').value=d(S.t[0]);
  localStorage.setItem('flowsym',s);refresh();}
@@ -1271,7 +1292,7 @@ def main():
     ap.add_argument('--no-sweep', action='store_true')
     a = ap.parse_args()
 
-    data, ref, sw, yb, yd, meta = {}, {}, {}, {}, {}, {'unit': {}}
+    data, ref, sw, yb, yd, vt, meta = {}, {}, {}, {}, {}, {}, {'unit': {}}
     for sym in [x.strip() for x in a.symbols.split(',') if x.strip()]:
         packed = pack(sym)
         if packed is None:
@@ -1308,6 +1329,41 @@ def main():
                                      'train': stt['train'], 'test': stt['test'],
                                      'значимо': 'нет'})
             yd[sym] = rows
+            # [NEW vetoctl] контроль подмены для вето: чистые сутки без вето и
+            # перестановочный тест на случайное выбрасывание того же числа сделок
+            vc = []
+            rng = np.random.default_rng(7)
+            for tp in (300.0, 400.0, 500.0):
+                base = veto_run(m, st, ys, tp, a.window, a.warm, a.cost, 'none', 0.0, 'cnt')
+                if base.empty:
+                    continue
+                bc = base[base['sess'].isin(set(ys.index))]
+                if len(bc) < 6:
+                    continue
+                pool = bc['pnl'].to_numpy(float)
+                for ym in (1.0, 1.5, 2.0, 2.5):
+                    vet = veto_run(m, st, ys, tp, a.window, a.warm, a.cost, 'veto', ym, 'cnt')
+                    k = len(bc) - len(vet)
+                    if vet.empty or k <= 0:
+                        continue
+                    obs = float(vet['pnl'].mean())
+                    null = np.array([float(pool[rng.choice(len(pool), size=len(pool)-k,
+                                                           replace=False)].mean())
+                                     for _ in range(2000)])
+                    pv = float((null >= obs).mean())
+                    vc.append({'тейк': tp, 'порог_ю': ym, 'сделок': len(vet),
+                             'на_сделку': round(obs, 1),
+                             'все_без_вето': round(float(base['pnl'].mean()), 1),
+                             'чистые_без_вето': round(float(bc['pnl'].mean()), 1),
+                             'случайное': round(float(null.mean()), 1),
+                             'нуль_низ': round(float(np.percentile(null, 2.5)), 1),
+                             'нуль_верх': round(float(np.percentile(null, 97.5)), 1),
+                             'p_value': round(pv, 4),
+                             'худшая': round(float(vet['pnl'].min())),
+                             'вывод': 'выделяется' if pv < 0.05 else 'не выделяется'})
+            vt[sym] = vc
+            print(f'   вето-контроль: {len(vc)} строк, '
+                  f'выделяется {sum(1 for r in vc if r["p_value"] < 0.05)}')
             evs = {s: whale_events(sym, s) for s in ('yur_short', 'yur_long')}
             ev_all = pd.concat([evs['yur_short'], evs['yur_long']],
                                ignore_index=True).sort_values('bar_ts')
@@ -1351,7 +1407,7 @@ def main():
                       + (f"  p={pv}" if pv is not None else ''))
         except Exception as e:
             print(f'   юрлица: {type(e).__name__}: {str(e)[:140]}')
-            yd[sym] = []; yb[sym] = []
+            yd[sym] = []; yb[sym] = []; vt[sym] = []
 
     if not data:
         print('нечего встраивать'); return 1
@@ -1360,6 +1416,7 @@ def main():
                 .replace('__SWEEP__', json.dumps(sw, separators=(',', ':'), allow_nan=False))
                 .replace('__YBETA__', json.dumps(yb, separators=(',', ':'), allow_nan=False))
                 .replace('__YDAILY__', json.dumps(yd, separators=(',', ':'), allow_nan=False))
+                .replace('__VETOCTL__', json.dumps(vt, separators=(',', ':'), allow_nan=False))
                 .replace('__META__', json.dumps(meta, separators=(',', ':'), allow_nan=False)))
     out = BASE / a.out
     out.write_text(html, encoding='utf-8')
