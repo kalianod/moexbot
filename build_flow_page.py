@@ -23,6 +23,7 @@ from backtest_fiz_fade_tp import load, session_table, simulate, simulate_option
 from backtest_yur_variants import (session_map, yur_sessions, whale_events,
                                    daily_variants, event_variants, exit_trade_full)
 from fiz_tp_sweep import sweep, pick, TPS
+from backtest_fiz_net_basis import add_bases, simulate_custom
 
 BASE = Path(__file__).resolve().parent
 DB = BASE / 'futoi.db'
@@ -56,7 +57,7 @@ def pack(sym):
     m['open'] = pd.to_numeric(m['open'], errors='coerce').fillna(m['close'])
     m['volume'] = pd.to_numeric(m['volume'], errors='coerce').fillna(0)
     m = m.sort_values('dt').reset_index(drop=True)
-    st = session_table(m)
+    st = add_bases(m, session_table(m))   # [NEW netpos] добавлены buy_net/sell_net
     pos = {s: (int(g.index[0]), int(g.index[-1])) for s, g in m.groupby('sess', sort=True)}
     try:
         smap = session_map(sym); ys = yur_sessions(sym, smap)
@@ -66,7 +67,8 @@ def pack(sym):
     for _, r in st.iterrows():
         bi, ei = pos[r['sess']]
         row = {'s': r['sess'], 'bi': bi, 'ei': ei,
-               'buy': round(float(r['buy_plus']), 1), 'sell': round(float(r['sell_plus']), 1)}
+               'buy': round(float(r['buy_plus']), 1), 'sell': round(float(r['sell_plus']), 1),
+               'bn': round(float(r['buy_net']), 1), 'sn': round(float(r['sell_net']), 1)}
         if not ys.empty and r['sess'] in ys.index:
             g = ys.loc[r['sess']]
             row.update(yl=float(g['d_yur_long']), ys=float(g['d_yur_short']),
@@ -289,6 +291,14 @@ def reference(m, st):
         f = simulate(m, st, col, d, 300, 0, 3, 1.2, 5, False, 3.0)
         r[lab] = {'n': len(f), 'sum': round(float(f['pnl'].sum())) if len(f) else 0}
     r['total'] = {'n': r['buy']['n'] + r['sell']['n'], 'sum': r['buy']['sum'] + r['sell']['sum']}
+    # [NEW netpos] эталон для базы «нетто по открытым»: среднее только по
+    # положительным дням, поэтому планка выше и сигналов реже
+    stn = add_bases(m, st)
+    nb = simulate_custom(m, stn, 'buy_net', 'short', 300, 3, 1.2, 5, 3.0, 'positive')
+    ns = simulate_custom(m, stn, 'sell_net', 'long', 300, 3, 1.2, 5, 3.0, 'positive')
+    r['netpos'] = {'n': len(nb) + len(ns),
+                   'sum': round(float(nb['pnl'].sum() if len(nb) else 0)
+                                + float(ns['pnl'].sum() if len(ns) else 0))}
     return r
 
 
@@ -446,8 +456,9 @@ padding:3px 8px;border-radius:20px;border:1px solid var(--ln);color:var(--dim)}
 <option value="both">обе</option><option value="buy">buy+ → шорт</option>
 <option value="sell">sell+ → лонг</option></select></div>
 <div class="row"><label>База порога</label><select id="base">
-<option value="exp">расширяющееся среднее</option><option value="ema5">EMA 5</option>
-<option value="ema10">EMA 10</option><option value="roll10">скользящее 10</option></select></div></div>
+<option value="exp">валовое: расширяющееся среднее</option><option value="ema5">валовое: EMA 5</option>
+<option value="ema10">валовое: EMA 10</option><option value="roll10">валовое: скользящее 10</option>
+<option value="netpos">нетто по открытым</option></select></div></div>
 
 <div class="grp"><div class="kicker">Юрлица</div>
 <div class="row"><label>Роль</label><select id="ymode">
@@ -594,6 +605,11 @@ yratio:+$('yratio').value,overlap:OVERLAP};}
 
 function baseline(v,kind){
  const n=v.length,out=new Array(n).fill(NaN);
+ // [NEW netpos] среднее только по прошлым дням с положительным значением:
+ // среднее нетто по всем дням около нуля, планка mult x среднее вырождается.
+ if(kind==='posmean'){let s=0,c=0;
+  for(let i=0;i<n;i++){out[i]=c?s/c:NaN;const x=v[i];if(isFinite(x)&&x>0){s+=x;c++;}}
+  return out;}
  if(kind==='exp'){let s=0;for(let i=1;i<n;i++){s+=v[i-1];out[i]=s/i;}return out;}
  if(kind==='roll10'){for(let i=10;i<n;i++){let s=0;for(let j=i-10;j<i;j++)s+=v[j];out[i]=s/10;}return out;}
  const span=kind==='ema5'?5:10,a=2/(span+1);let e=v[0];
@@ -634,8 +650,11 @@ function mk(S,ss,i,st,en,entry,dir,p,src,val,avg){
 
 function simFiz(S,p){
  const ss=S.sessions,out=[];
- const bv=ss.map(x=>x.buy),sv=ss.map(x=>x.sell);
- const bb=baseline(bv,p.base),sb=baseline(sv,p.base);
+ const np=p.base==='netpos';
+ const bv=ss.map(x=>np?(x.bn==null?NaN:x.bn):x.buy),
+       sv=ss.map(x=>np?(x.sn==null?NaN:x.sn):x.sell);
+ const bk=np?'posmean':p.base;
+ const bb=baseline(bv,bk),sb=baseline(sv,bk);
  const yv=ss.map(x=>p.ymet==='cnt'?(x.ys==null?NaN:x.ys):(x.ysn==null?NaN:x.ysn));
  const ylv=ss.map(x=>p.ymet==='cnt'?(x.yl==null?NaN:x.yl):(x.yln==null?NaN:x.yln));
  const yabs=yv.map(Math.abs),ylabs=ylv.map(Math.abs);
