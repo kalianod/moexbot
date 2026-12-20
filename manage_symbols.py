@@ -83,9 +83,50 @@ TABLES_TO_CLEAN = [
 
 # ============ Утилиты ============
 
-def _backup(filepath):
-    """Создаёт резервную копию файла. Возвращает путь к бэкапу."""
+# === [NEW D5] Централизованный архив бэкапов. Аддитивно. ===
+# BOT_BACKUP_LEGACY=1  -> полностью старое поведение (копия рядом с файлом, без pruning)
+# BOT_BACKUP_DIR       -> каталог архива (по умолчанию ~/server-audit/_backups_archive)
+# BOT_BACKUP_KEEP      -> сколько свежих копий держать в архиве (0 = ничего не удалять)
+BACKUP_ARCHIVE_DIR = os.environ.get("BOT_BACKUP_DIR", os.path.expanduser("~/server-audit/_backups_archive"))
+BACKUP_KEEP_N = int(os.environ.get("BOT_BACKUP_KEEP", "5"))
+BACKUP_LEGACY = os.environ.get("BOT_BACKUP_LEGACY", "0") == "1"
+
+
+def _prune_backups(newest_path, keep_n):
+    """[NEW D5] Оставляет keep_n свежих копий того же оригинала В АРХИВЕ.
+    Вызывается только при keep_n > 0. Трогает лишь файлы <original>.bak_* в каталоге архива.
+    Файлы внутри проекта не удаляются никогда."""
+    d = os.path.dirname(newest_path)
+    stem = os.path.basename(newest_path).split(".bak_")[0]
+    try:
+        cands = [os.path.join(d, n) for n in os.listdir(d)
+                 if n.startswith(stem + ".bak_") and os.path.isfile(os.path.join(d, n))]
+        cands.sort(key=lambda x: os.path.getmtime(x), reverse=True)
+        for old_path in cands[keep_n:]:
+            os.remove(old_path)
+    except OSError:
+        pass
+
+
+def _backup(filepath, archive_dir=None, keep_n=None):
+    """Создаёт резервную копию файла. Возвращает путь к бэкапу.
+
+    [NEW D5] Необязательные параметры — старые вызовы _backup(filepath) работают как раньше:
+      archive_dir: каталог архива; None -> BACKUP_ARCHIVE_DIR.
+      keep_n:      retention в архиве; None -> BACKUP_KEEP_N.
+    При BOT_BACKUP_LEGACY=1 выполняется исходная ветка без изменений."""
     ts = datetime.now().strftime('%Y%m%d_%H%M%S')
+    adir = archive_dir if archive_dir is not None else BACKUP_ARCHIVE_DIR
+    if adir and not BACKUP_LEGACY:
+        # [NEW D5] структура архива повторяет полный путь -> откат тривиален
+        dst = os.path.join(adir, os.path.abspath(filepath).lstrip(os.sep) + ".bak_" + ts)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copy2(filepath, dst)
+        kn = BACKUP_KEEP_N if keep_n is None else keep_n
+        if kn and kn > 0:
+            _prune_backups(dst, kn)
+        return dst
+    # --- исходное поведение, сохранено дословно ---
     backup = f"{filepath}.bak_{ts}"
     shutil.copy2(filepath, backup)
     return backup
