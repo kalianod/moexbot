@@ -22,9 +22,11 @@ import pandas as pd
 from backtest_fiz_fade_tp import load, session_table, simulate, simulate_option
 from backtest_yur_variants import (session_map, yur_sessions, whale_events,
                                    daily_variants, event_variants, exit_trade_full)
+import fiz_tp_sweep as fts
 from fiz_tp_sweep import sweep, pick, TPS
 from backtest_fiz_net_basis import add_bases, simulate_custom
 from backtest_fiz_netpos_veto import run as veto_run
+from backtest_fiz_ticks import spec as fetch_spec
 
 BASE = Path(__file__).resolve().parent
 DB = BASE / 'futoi.db'
@@ -45,6 +47,18 @@ def _clean(d):
         out.append(o)
     return out
 
+
+def _q(v):
+    """[FIX price-precision] Округление цен с адаптивной точностью.
+
+    Прежнее round(float(x)) схлопывало цены до целых: для Si с шагом 1.0 это
+    точно, но для CR с шагом 0.001 превращало 12.385 в 12, а 12.99 в 13, из-за
+    чего график становился квадратной волной, вход равнялся выходу, а pnl
+    сводился к издержкам. Если колонка целиком целая — оставляем 0 знаков
+    (поведение для Si не меняется), иначе 4 знака."""
+    arr = np.asarray(v, dtype=float)
+    nd = 0 if np.allclose(arr, np.round(arr)) else 4
+    return [round(float(x), nd) for x in arr]
 
 def pack(sym):
     m = load(sym)
@@ -90,10 +104,8 @@ def pack(sym):
                        'ratio': float(r['ratio']) if pd.notna(r['ratio']) else None})
     ev.sort(key=lambda x: x['i'])
     blob = {'t': (m['dt'].astype('int64') // 10**9).tolist(),
-            'o': [round(float(x)) for x in m['open']],
-            'h': [round(float(x)) for x in m['high']],
-            'l': [round(float(x)) for x in m['low']],
-            'c': [round(float(x)) for x in m['close']],
+            'o': _q(m['open']), 'h': _q(m['high']),
+            'l': _q(m['low']), 'c': _q(m['close']),
             'v': [int(x) for x in m['volume']],
             'dla': [0 if not np.isfinite(x) else round(float(x)) for x in m['d_la']],
             'dsa': [0 if not np.isfinite(x) else round(float(x)) for x in m['d_sa']],
@@ -286,20 +298,38 @@ def _daily_both(m, st, ys, tp, window, warm, cost, fiz_mult, metric, rule, mult)
         if np.isfinite(lv): hl.append(lv)
     return out
 
-def reference(m, st):
+def reference(m, st, ms=1.0, medrange=None, spx=1.0):
+    """[FIX scale-all] Тейк и издержки в ШАГАХ, перевод через minstep.
+   Прежняя версия брала 300 в единицах цены: для юаня это 300000 шагов,
+    цель недостижима, и эталон состоял из одних издержек."""
     r = {}
+    tp_px, cost_px = 300.0 * ms, 3.0 * ms
+    # [FIX ref-money] итоги переводятся в рубли: у юаня pnl в единицах цены
+    # порядка 0.04, и round() схлопывал их в ноль
+    k2 = spx / ms
     for col, d, lab in (('buy_plus', 'short', 'buy'), ('sell_plus', 'long', 'sell')):
-        f = simulate(m, st, col, d, 300, 0, 3, 1.2, 5, False, 3.0)
-        r[lab] = {'n': len(f), 'sum': round(float(f['pnl'].sum())) if len(f) else 0}
+        f = simulate(m, st, col, d, tp_px, 0, 3, 1.2, 5, False, cost_px)
+        r[lab] = {'n': len(f), 'sum': round(float(f['pnl'].sum()) * k2) if len(f) else 0}
     r['total'] = {'n': r['buy']['n'] + r['sell']['n'], 'sum': r['buy']['sum'] + r['sell']['sum']}
     # [NEW netpos] эталон для базы «нетто по открытым»: среднее только по
     # положительным дням, поэтому планка выше и сигналов реже
     stn = add_bases(m, st)
-    nb = simulate_custom(m, stn, 'buy_net', 'short', 300, 3, 1.2, 5, 3.0, 'positive')
-    ns = simulate_custom(m, stn, 'sell_net', 'long', 300, 3, 1.2, 5, 3.0, 'positive')
+    nb = simulate_custom(m, stn, 'buy_net', 'short', tp_px, 3, 1.2, 5, cost_px, 'positive')
+    ns = simulate_custom(m, stn, 'sell_net', 'long', tp_px, 3, 1.2, 5, cost_px, 'positive')
     r['netpos'] = {'n': len(nb) + len(ns),
-                   'sum': round(float(nb['pnl'].sum() if len(nb) else 0)
-                                + float(ns['pnl'].sum() if len(ns) else 0))}
+                   'sum': round((float(nb['pnl'].sum() if len(nb) else 0)
+                                 + float(ns['pnl'].sum() if len(ns) else 0)) * k2)}
+    # безразмерный тейк 0.3 медианного размаха сессии — переносится между контрактами
+    if medrange:
+        ftp = 0.3 * medrange
+        fb = simulate_custom(m, stn, 'buy_net', 'short', ftp, 3, 1.2, 5, cost_px, 'positive')
+        fs = simulate_custom(m, stn, 'sell_net', 'long', ftp, 3, 1.2, 5, cost_px, 'positive')
+        n = len(fb) + len(fs)
+        tot = float(fb['pnl'].sum() if len(fb) else 0) + float(fs['pnl'].sum() if len(fs) else 0)
+        allt = pd.concat([x for x in (fb, fs) if len(x)], ignore_index=True) if n else pd.DataFrame()
+        r['frac03'] = {'тейк_шагов': round(ftp / ms, 1), 'n': n,
+                       'sum': round(tot * k2),
+                       'цель_%': float(round(100 * (allt['reason'] == 'take').mean(), 1)) if n else None}
     return r
 
 
@@ -312,6 +342,8 @@ def yur_results(m, st, tp, window, warm, cost, fm):
 
 HTML = r'''<!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FUTOI · Поток ордеров и сделки против толпы</title>
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
@@ -432,7 +464,7 @@ padding:3px 8px;border-radius:20px;border:1px solid var(--ln);color:var(--dim)}
 <div class="wrap">
 
 <section id="chart">
-<div class="kicker">MOEX FORTS · futoi.db · clgroup FIZ / YUR</div>
+<div class="kicker">MOEX FORTS · futoi.db · clgroup FIZ / YUR · <span id="built"></span></div>
 <h1>Поток ордеров и <em>сделки против толпы</em></h1>
 <div class="sub">Физики открывают лонги — встаём в шорт. Открывают шорты — в лонг. Вход на закрытии
 биржевой сессии, порог по среднему прошлых сессий. Юрлица подключаются как подтверждение, вето
@@ -482,14 +514,16 @@ padding:3px 8px;border-radius:20px;border:1px solid var(--ln);color:var(--dim)}
 <div class="row"><label>Вариант</label><select id="mode">
 <option value="fut">Фьючерс</option><option value="bin">Бинарная эмуляция</option>
 <option value="real">Реальный опцион</option></select></div>
-<div class="row"><label>Тейк, пунктов</label><input type="range" id="tp" min="50" max="1200" step="25" value="300"><output id="tpo">300</output></div>
-<div class="row" id="rsl"><label>Стоп, пунктов</label><input type="range" id="sl" min="0" max="1200" step="25" value="0"><output id="slo">0</output></div>
+<div class="row"><label>Единицы тейка</label><select id="tpunit">
+<option value="steps">шаги цены</option><option value="frac">доля размаха сессии</option></select></div>
+<div class="row"><label id="tplab">Тейк, шагов</label><input type="range" id="tp" min="50" max="1200" step="25" value="300"><output id="tpo">300</output></div>
+<div class="row" id="rsl"><label>Стоп, шагов</label><input type="range" id="sl" min="0" max="1200" step="25" value="0"><output id="slo">0</output></div>
 <div class="row"><label>Окно, сессий</label><input type="range" id="win" min="1" max="8" step="1" value="3"><output id="wino">3</output></div>
 <div class="row" id="rprem"><label>Премия, ₽</label><input type="number" id="prem" value="400" step="50"></div>
 <div class="row" id="rten"><label>Срок опциона, дн.</label><input type="number" id="ten" value="3" step="1" min="1"></div>
 <div class="row" id="riv"><label>IV, %</label><input type="number" id="iv" value="13" step="0.5"></div>
 <div class="row" id="rspr"><label>Спред опциона, ₽</label><input type="number" id="spr" value="27" step="1"></div>
-<div class="row"><label>Издержки, пунктов</label><input type="number" id="cost" value="3" step="1" min="0"></div></div>
+<div class="row"><label>Издержки, шагов</label><input type="number" id="cost" value="3" step="1" min="0"></div></div>
 
 <div class="grp"><div class="kicker">Панели, %</div>
 <div class="row"><label>Цена</label><input type="range" id="h1" min="26" max="70" value="46"><output id="h1o">46</output></div>
@@ -603,9 +637,13 @@ m.sort((a,b)=>a-b);return[m[(.025*B)|0],m[(.975*B)|0]];}
 let SYM=null,GRAN=1,AG=null,IMAP=null,TR=[],SEL=null,AUTOY=true,CUM=true,
     REPLAY=false,CUR=1,BUSY=false,XR=null,AGC={},SORT={k:'i',d:1},OVERLAP=true,TIDX=0;
 
-function P(){return{mode:$('mode').value,tp:+$('tp').value,sl:+$('sl').value,win:+$('win').value,
+// [NEW scale] тейк в шагах или в долях медианного размаха сессии;
+// стоп и издержки всегда в шагах и переводятся в цену через minstep.
+function tpPrice(){const S=DATA[SYM];
+ return $('tpunit').value==='frac'?(+$('tp').value/100)*S.medrange:+$('tp').value*S.minstep;}
+function P(){return{mode:$('mode').value,tp:tpPrice(),sl:+$('sl').value*DATA[SYM].minstep,win:+$('win').value,
 prem:+$('prem').value,ten:+$('ten').value,iv:+$('iv').value/100,spr:+$('spr').value,
-cost:+$('cost').value,mult:+$('mult').value,warm:+$('warm').value,side:$('side').value,
+cost:+$('cost').value*DATA[SYM].minstep,mult:+$('mult').value,warm:+$('warm').value,side:$('side').value,
 base:$('base').value,ymode:$('ymode').value,ymet:$('ymet').value,ymult:+$('ymult').value,
 yratio:+$('yratio').value,overlap:OVERLAP};}
 
@@ -638,7 +676,9 @@ function payoff(S,p,st,jx,entry,dir,w){
  if(p.mode==='fut'){
   const px=w.reason==='take'?(dir==='short'?entry-p.tp:entry+p.tp)
    :w.reason==='stop'?(dir==='short'?entry+p.sl:entry-p.sl):S.c[jx];
-  return{pnl:(dir==='short'?entry-px:px-entry)-p.cost,px,reason:w.reason,extra:{}};}
+  const msc=DATA[SYM].minstep,spc=DATA[SYM].stepprice;  // [FIX shadow-S]
+  return{pnl:((dir==='short'?entry-px:px-entry)-p.cost)/msc*spc,
+         px,reason:w.reason,extra:{}};}
  if(p.mode==='bin'){
   const px=w.hit?(dir==='short'?entry-p.tp:entry+p.tp):S.c[jx];
   return{pnl:(w.hit?p.tp:-p.prem)-p.cost,px,reason:w.hit?'win':'loss',extra:{}};}
@@ -651,8 +691,9 @@ function payoff(S,p,st,jx,entry,dir,w){
 function mk(S,ss,i,st,en,entry,dir,p,src,val,avg){
  const w=walk(S,st,en,entry,dir,p.tp,p.sl,p.mode);
  const r=payoff(S,p,st,w.jx,entry,dir,w);
+ const ms=DATA[SYM].minstep;
  return{sess:ss[i].s,si:i,dir,src,val,avg,entry,exit:r.px,st,en:w.jx,pnl:r.pnl,
-  reason:r.reason,mae:w.mae,mfe:w.mfe,amb:w.amb,...r.extra};}
+  reason:r.reason,mae:w.mae/ms,mfe:w.mfe/ms,amb:w.amb,...r.extra};}
 
 function simFiz(S,p){
  const ss=S.sessions,out=[];
@@ -882,7 +923,7 @@ function goTrade(d){if(!TR.length)return;
 function renderChips(sh){
  const n=sh.length,s=sh.reduce((a,t)=>a+t.pnl,0),v=sh.map(t=>t.pnl),[lo,hi]=boot(v);
  const k=sh.filter(t=>t.reason==='take'||t.reason==='win').length,[wl,wh]=wilson(k,n);
- const p=P(),cur=p.mode==='fut'?'п':'₽';
+ const p=P(),cur='₽';
  const it=[['сделок в окне',`${nf(n)} / ${TR.length}`,'neu'],
   ['итог',`${nf(s,1)} ${cur}`,s>=0?'pos':'neg'],
   ['на сделку',n?nf(s/n,1):'—',s>=0?'pos':'neg'],
@@ -896,7 +937,7 @@ function renderChips(sh){
 
 const COLS=[['i','#','l'],['sess','сессия','l'],['dir','сторона','l'],['src','источник','l'],
  ['val','значение',''],['avg','порог',''],['entry','вход',''],['exit','выход',''],
- ['pnl','итог',''],['reason','исход','l'],['mae','MAE',''],['mfe','MFE',''],['amb','неоднозн.','']];
+ ['pnl','итог, ₽',''],['reason','исход','l'],['mae','MAE, шаг',''],['mfe','MFE, шаг',''],['amb','неоднозн.','']];
 function renderTable(sh){
  const q=$('q').value.toLowerCase(),fd=$('fdir').value,fr=$('fres').value;
  let r=sh.filter(t=>(!fd||t.dir===fd)&&(!fr||t.reason===fr)&&
@@ -938,7 +979,7 @@ function comparison(){
   const t=side?simEvents(DATA[SYM],q,side):allTrades(SYM,q);
   const n=t.length,s=t.reduce((a,x)=>a+x.pnl,0);
   const [lo,hi]=boot(t.map(x=>x.pnl));
-  rows.push({lab,n,s,per:n?s/n:NaN,lo,hi,unit:q.mode==='fut'?'п':'₽',
+  rows.push({lab,n,s,per:n?s/n:NaN,lo,hi,unit:'₽',
    hit:n?100*t.filter(x=>x.reason==='take'||x.reason==='win').length/n:NaN});});
  $('cmp').innerHTML='<thead><tr><th class="l">режим</th><th>сделок</th><th>цель %</th><th>итог</th>'+
   '<th>на сделку</th><th>интервал</th><th>значимо</th></tr></thead><tbody>'+
@@ -1007,12 +1048,16 @@ function renderSweep(){
   const k=th.dataset.k;SWS.d=SWS.k===k?-SWS.d:1;SWS.k=k;renderSweep();});
  $('swcut').textContent=`граница train/test ${s.cut} · тейков ${s.tps.length} · α ${(0.05/s.tps.length).toFixed(4)}`;
  const sig=s.pick.filter(r=>r['значимо_с_поправкой']==='да').length;
+ const dv=s.grid.filter(r=>r['вариант']==='фьючерс без стопа'&&r['train_n']>0&&r['test_n']>0)
+  .map(r=>({t:r['тейк'],tr:r['train_на_сделку'],te:r['test_на_сделку'],sd:r['сторона'],
+            d:Math.abs(r['test_на_сделку']-r['train_на_сделку'])})).sort((a,b)=>b.d-a.d)[0];
+ const mm=t=>{const r=s.grid.find(x=>x['вариант']==='фьючерс без стопа'&&x['тейк']===t);return r?r['медиана_MAE']:null;};
+ const t1=s.tps[Math.min(2,s.tps.length-1)],t2=s.tps[Math.min(5,s.tps.length-1)];
+ const optw=DATA[SYM].minstep<1?'<div class="warn"><b>Опционные строки неприменимы.</b> Страйк-сетка 500 пунктов рассчитана на Si; при шаге цены меньше 1 опционные варианты сетки — артефакт модели, а не оценка.</div>':'';
  $('swnote').innerHTML=`<div class="${sig?'good':'bad'}"><b>Значимых с поправкой: ${sig} из ${s.pick.length}.</b>
-  Train и test регулярно расходятся по знаку — у толпы в лонг без стопа тейк 200 дал train −35.6 и test +140.3.
-  Это признак шума, а не устойчивого оптимума.</div>
-  <div class="warn"><b>Практический вывод.</b> Медианный ход против позиции примерно равен цели:
-  тейк 200 требует пересидеть 218 пунктов, тейк 600 — 690. Стоп ближе ~250 пунктов отсекает
-  большинство сделок, поэтому вариант «стоп = 2×тейк» почти везде отрицателен.</div>`;
+  ${dv?`Максимальное расхождение половин: ${dv.sd}, тейк ${nf(dv.t)} шагов — train ${nf(dv.tr,1)}, test ${nf(dv.te,1)}. Систематическое расхождение по знаку — признак шума, а не устойчивого оптимума.`:''}</div>
+  <div class="warn"><b>Практический вывод.</b> Медианный ход против позиции: при тейке ${nf(t1)} шагов — ${nf(mm(t1))} шагов, при ${nf(t2)} — ${nf(mm(t2))} шагов.
+  Стоп ближе медианного хода против позиции отсекает большинство сделок, поэтому «стоп = 2×тейк» почти везде отрицателен.</div>${optw}`;
 }
 
 function tblFrom(el,rows,cols){
@@ -1066,9 +1111,10 @@ function renderYur(){
    <td style="font-weight:800">${p.p==null?'—':nf(p.p,3)}</td>
    <td style="color:${p.inv>=0?CV('--bull'):CV('--bear')}">${nf(p.inv,1)}</td>
    <td class="l" style="color:${good?CV('--bull'):CV('--bear')};font-weight:800">${good?'отбор лучше случайного':'отбор не лучше случайного'}</td></tr>`;}).join('');
- $('ynote').innerHTML=`<div class="bad"><b>Главная ловушка.</b> Оба «прибыльных» событийных правила —
-  это просто шорт: «за юриками, продающими» и «против юриков, покупающих». Оба убыточных — лонг.
-  SiZ6 за период падал, поэтому прибыль может быть направлением рынка, а не сигналом.
+ const _S=DATA[SYM],_ch=100*(_S.c[_S.c.length-1]/_S.c[0]-1);
+ $('ynote').innerHTML=`<div class="bad"><b>Главная ловушка.</b> Прибыльное событийное правило может оказаться
+  просто шортом, а не отбором по стороне юрлиц: сравнивайте его с контролем направлением на тех же входах.
+  ${SYM} за период ${_ch<0?'падал':'рос'} на ${nf(Math.abs(_ch),1)}%, поэтому прибыль может быть направлением рынка, а не сигналом.
   Контроль теперь входит в те же самые моменты, что и сигнал: раньше у него было своё
   расписание, и при «максимум 1 позиция» сравнивались разные выборки — отсюда противоречие,
   когда всегда-лонг выглядел лучше всегда-шорта в падающем рынке.</div>
@@ -1084,7 +1130,7 @@ function renderYur(){
   <div class="warn"><b>Перекрытие.</b> ${nf(S.events.length)} событий на ${ss.length} сессий при
   удержании ${P().win} сессии — позиции массово пересекаются, бутстрап считает их независимыми
   и занижает интервалы. Кнопка «Максимум 1 позиция» даёт последовательную честную оценку.</div>
-  <div class="warn"><b>Дыры в данных.</b> В <code>trubin_daily</code> 17 суток из 145 пустые
+  <div class="warn"><b>Дыры в данных.</b> В <code>trubin_daily</code> для SiZ6 17 суток из 145 пустые
   (<code>is_clean=0</code>), последние четыре дня целиком. <code>tradedate</code> не равен биржевой
   сессии: 12.12 и 13.12 относятся к сессии 14.12, поэтому суточные значения агрегированы по сессии.</div>`;
 }
@@ -1095,7 +1141,7 @@ function renderVetoCtl(){
  $('vetoctl').innerHTML='<thead><tr><th>тейк</th><th>порог юрлиц</th><th>сделок</th>'+
   '<th>на сделку</th><th>все без вето</th><th>чистые без вето</th><th>случайное выбрасывание</th>'+
   '<th>нуль 95%</th><th>p-value</th><th>худшая</th><th class="l">вывод</th></tr></thead><tbody>'+
-  rows.map(r=>{const good=r['p_value']<0.05;
+  rows.map(r=>{const good=r['p_value']!==null&&r['p_value']<0.05;
    return `<tr><td>${nf(r['тейк'])}</td><td>×${nf(r['порог_ю'],1)}</td><td>${r['сделок']}</td>
    <td style="color:${r['на_сделку']>=0?CV('--bull'):CV('--bear')};font-weight:800">${nf(r['на_сделку'],1)}</td>
    <td>${nf(r['все_без_вето'],1)}</td><td>${nf(r['чистые_без_вето'],1)}</td>
@@ -1151,6 +1197,16 @@ function method(){
  расхождение больше 1 только на 2 сутках из 145. Сырой <code>pos_short</code> в
  <code>futoi_data</code> отрицательный (139 600 строк), а <code>pos_short_num</code> положительный —
  это разные конвенции, не противоречие.</p>
+ <p><b>Безразмерный тейк.</b> Медианный размах сессии: SiZ6 1010 шагов (1.22% цены),
+ SiU6 1171 (1.39%), CRZ6 145 (1.17%). Тейк <b>0.3 размаха</b> даёт на SiZ6 303 шага — почти
+ те 300, что найдены подбором; на SiU6 351 шаг и 135.6 ₽ на сделку вместо 94.6 при 300 шагах;
+ на CRZ6 43.5 шага и 83.9% целей вместо 9.7%. Один коэффициент вместо трёх наборов чисел.
+ В долях номинала на сделку: SiZ6 0.168%, SiU6 ~0.16%, CRZ6 0.112% — один порядок.</p>
+ <p><b>Текущий масштаб.</b> ${SYM}: шаг ${DATA[SYM].minstep}, стоимость шага
+ ${DATA[SYM].stepprice} ₽, медианный размах сессии
+ ${nf(DATA[SYM].medrange/DATA[SYM].minstep)} шагов, ГО ${nf(DATA[SYM].go)} ₽,
+ сбор ${DATA[SYM].fee} ₽, спецификация по ${DATA[SYM].specsrc}. Тейк, стоп и издержки
+ задаются в шагах и переводятся в цену через шаг; итоги в рублях на один контракт.</p>
  <p><b>Единицы и издержки.</b> SiZ6: MINSTEP 1.0, STEPPRICE 1.0 → 1 пункт = 1 ₽ на контракт,
  ГО 12 558,50 ₽, биржевой сбор 3,88 ₽. В расчёте издержки ${p.cost} пунктов — <b>оценка</b>,
  не измерена по сделкам. Спред опциона ${p.spr} ₽ наблюдён в цепочке 16.12.2026.</p>
@@ -1181,7 +1237,10 @@ function setSym(s){SYM=s;const S=DATA[s],d=t=>new Date(t*1000).toISOString().sli
  $('d1').value=d(S.t[S.t.length-1]);$('d0').value=d(S.t[0]);
  localStorage.setItem('flowsym',s);refresh();}
 function sync(){
- $('tpo').textContent=$('tp').value;$('slo').textContent=$('sl').value;
+ const fr=$('tpunit').value==='frac';
+ $('tplab').textContent=fr?'Тейк, % размаха':'Тейк, шагов';
+ $('tpo').textContent=fr?(+$('tp').value/100).toFixed(2):$('tp').value;
+ $('slo').textContent=$('sl').value;
  $('wino').textContent=$('win').value;$('multo').textContent=(+$('mult').value).toFixed(2);
  $('ymulto').textContent=(+$('ymult').value).toFixed(1);
  ['h1','h2','h3','h4'].forEach(i=>$(i+'o').textContent=$(i).value);
@@ -1198,6 +1257,8 @@ function csvDownload(name,rows,cols){
  a.download=name;a.click();URL.revokeObjectURL(a.href);
 }
 function init(){
+ const B=document.getElementById('built');
+ if(B)B.textContent='сборка '+META.built;
  const syms=Object.keys(DATA);
  $('sym').innerHTML=syms.map(s=>`<option>${s}</option>`).join('');
  SYM=localStorage.getItem('flowsym')||syms[0];if(!DATA[SYM])SYM=syms[0];$('sym').value=SYM;
@@ -1209,9 +1270,12 @@ function init(){
   document.documentElement.setAttribute('data-theme',cur);localStorage.setItem('flowtheme',cur);
   AGC={};refresh();};
  ['tp','sl','win','mult','ymult','h1','h2','h3','h4'].forEach(i=>$(i).oninput=()=>{sync();refresh();});
- ['mode','side','base','ymode','ymet','gran','prem','ten','iv','spr','cost','warm','yratio','d0','d1']
+ ['mode','side','base','ymode','ymet','gran','prem','ten','iv','spr','cost','warm','yratio','d0','d1','tpunit']
   .forEach(i=>$(i).onchange=()=>{sync();GRAN=+$('gran').value;refresh();});
  $('sym').onchange=()=>setSym($('sym').value);
+ $('tpunit').onchange=()=>{const fr=$('tpunit').value==='frac',t=$('tp');
+  if(fr){t.min=5;t.max=150;t.step=5;t.value=30;}else{t.min=50;t.max=1200;t.step=25;t.value=300;}
+  sync();refresh();};
  $('all').onclick=()=>{const T=DATA[SYM].t;
   $('d0').value=new Date(T[0]*1000).toISOString().slice(0,10);
   $('d1').value=new Date(T[T.length-1]*1000).toISOString().slice(0,10);refresh();};
@@ -1244,7 +1308,8 @@ function init(){
  $('swside').onchange=renderSweep;$('swvar').onchange=renderSweep;$('swq').oninput=renderSweep;
  $('swapply').onclick=()=>{const s=SW[SYM];if(!s||!s.pick.length)return;
   const r=s.pick.find(x=>x['сторона']===$('swside').value&&x['вариант']===$('swvar').value);
-  if(!r)return;$('tp').value=r['тейк_по_train'];
+  if(!r)return;$('tpunit').value='steps';
+  const t=$('tp');t.min=50;t.max=1200;t.step=25;t.value=r['тейк_по_train'];
   $('sl').value=String(r['вариант']).indexOf('стоп=2')>=0?2*r['тейк_по_train']:0;
   $('mode').value=String(r['вариант']).indexOf('опцион')>=0?'real':'fut';
   $('side').value=String(r['сторона']).indexOf('лонг')>=0?'buy':'sell';
@@ -1292,23 +1357,59 @@ def main():
     ap.add_argument('--no-sweep', action='store_true')
     a = ap.parse_args()
 
-    data, ref, sw, yb, yd, vt, meta = {}, {}, {}, {}, {}, {}, {'unit': {}}
+    from datetime import datetime as _dt
+    data, ref, sw, yb, yd, vt, meta = {}, {}, {}, {}, {}, {}, {'unit': {}, 'built': _dt.now().strftime('%Y-%m-%d %H:%M:%S')}
     for sym in [x.strip() for x in a.symbols.split(',') if x.strip()]:
         packed = pack(sym)
         if packed is None:
             print(f'{sym}: нет данных, пропуск'); continue
         blob, m, st = packed
-        data[sym] = blob; meta['unit'][sym] = 1.0
-        ref[sym] = reference(m, st)
+        # [NEW scale] масштаб инструмента: шаг, стоимость шага и медианный
+        # размах сессии. Без них тейк/стоп/издержки в единицах цены означают
+        # на юане в 1000 раз больше, чем на долларе.
+        sp = fetch_spec(sym)
+        blob['minstep'] = sp['minstep'] if sp else 1.0
+        blob['stepprice'] = sp['stepprice'] if sp else 1.0
+        blob['specsrc'] = (sp['src'] + ' (' + sp['tag'] + ')') if sp else 'недоступна'
+        blob['go'] = sp['go'] if sp else None
+        blob['fee'] = sp['fee'] if sp else None
+        srange = m.groupby('sess', sort=True).apply(
+            lambda g: float(g['high'].max() - g['low'].min()), include_groups=False)
+        blob['medrange'] = float(srange.median())
+        data[sym] = blob; meta['unit'][sym] = blob['stepprice']
+        print(f'   масштаб: шаг {blob["minstep"]}, стоимость шага {blob["stepprice"]} ₽, '
+              f'размах сессии {blob["medrange"]/blob["minstep"]:.0f} шагов, '
+              f'0.3 размаха = {0.3*blob["medrange"]/blob["minstep"]:.1f} шагов, '
+              f'спецификация {blob["specsrc"]}')
+        ms, spx = blob['minstep'], blob['stepprice']
+        tp_px, cost_px = a.tp * ms, a.cost * ms
+        ref[sym] = reference(m, st, ms, blob['medrange'], spx)
         print(f'{sym}: баров {len(blob["c"])}, сессий {len(blob["sessions"])}, '
               f'чистых юрлиц {sum(1 for x in blob["sessions"] if x["clean"])}, '
               f'событий {len(blob["events"])}')
         print(f'   эталон {ref[sym]}')
         if not a.no_sweep:
-            g, cut = sweep(m, st, a.window, 5.0)
+            # [FIX scale-all] сетка тейка задаётся в шагах: подменяем TPS на
+            # время вызова и возвращаем обратно, чтобы другие символы не пострадали
+            orig = list(fts.TPS)
+            fts.TPS = [t * ms for t in orig]
+            try:
+                g, cut = sweep(m, st, a.window, cost_px)
+            finally:
+                fts.TPS = orig
             if not g.empty:
-                sw[sym] = {'grid': _clean(g), 'pick': _clean(pick(g)), 'cut': cut,
-                           'tps': [int(x) for x in TPS]}
+                g = g.copy()
+                pk = pick(g).copy()
+                for cc in ('тейк', 'медиана_MAE'):
+                    if cc in g.columns: g[cc] = g[cc] / ms
+                    if cc in pk.columns: pk[cc] = pk[cc] / ms
+                for cc in ('всё_на_сделку', 'train_на_сделку', 'test_на_сделку',
+                           'CI_низ', 'CI_верх', 'худшая'):
+                    if cc in g.columns: g[cc] = g[cc] / ms * spx
+                    if cc in pk.columns: pk[cc] = pk[cc] / ms * spx
+                if 'тейк_по_train' in pk.columns: pk['тейк_по_train'] = pk['тейк_по_train'] / ms
+                sw[sym] = {'grid': _clean(g), 'pick': _clean(pk), 'cut': cut,
+                           'tps': [int(x) for x in orig]}
                 print(f'   сетка тейка {len(g)} строк, граница {cut}')
             else:
                 sw[sym] = {'grid': [], 'pick': [], 'cut': None, 'tps': [int(x) for x in TPS]}
@@ -1321,7 +1422,7 @@ def main():
             for met in ('cnt', 'num'):
                 for rule in ('follow', 'fade', 'confirm_fiz', 'veto_fiz'):
                     for mult in (0.0, 1.0):
-                        stt = _stat(_daily_both(m, st, ys, a.tp, a.window, a.warm, a.cost,
+                        stt = _stat(_daily_both(m, st, ys, tp_px, a.window, a.warm, cost_px,
                                                 a.fiz_mult, met, rule, mult), cut)
                         if not stt: continue
                         rows.append({'метрика': met, 'правило': rule, 'порог': mult,
@@ -1333,8 +1434,9 @@ def main():
             # перестановочный тест на случайное выбрасывание того же числа сделок
             vc = []
             rng = np.random.default_rng(7)
-            for tp in (300.0, 400.0, 500.0):
-                base = veto_run(m, st, ys, tp, a.window, a.warm, a.cost, 'none', 0.0, 'cnt')
+            for tp_t in (300.0, 400.0, 500.0):
+                tp = tp_t * ms
+                base = veto_run(m, st, ys, tp, a.window, a.warm, cost_px, 'none', 0.0, 'cnt')
                 if base.empty:
                     continue
                 bc = base[base['sess'].isin(set(ys.index))]
@@ -1342,32 +1444,46 @@ def main():
                     continue
                 pool = bc['pnl'].to_numpy(float)
                 for ym in (1.0, 1.5, 2.0, 2.5):
-                    vet = veto_run(m, st, ys, tp, a.window, a.warm, a.cost, 'veto', ym, 'cnt')
+                    vet = veto_run(m, st, ys, tp, a.window, a.warm, cost_px, 'veto', ym, 'cnt')
                     k = len(bc) - len(vet)
-                    if vet.empty or k <= 0:
+                    if vet.empty:
+                        continue
+                    if k <= 0:
+                        # [FIX inert-veto] вето не сработало ни разу: показываем
+                        # это явно, иначе таблица пуста и причина не видна
+                        q = spx / ms
+                        vc.append({'тейк': tp_t, 'порог_ю': ym, 'сделок': len(vet),
+                                   'на_сделку': round(float(vet['pnl'].mean()) * q, 1),
+                                   'все_без_вето': round(float(base['pnl'].mean()) * q, 1),
+                                   'чистые_без_вето': round(float(bc['pnl'].mean()) * q, 1),
+                                   'случайное': None, 'нуль_низ': None, 'нуль_верх': None,
+                                   'p_value': None,
+                                   'худшая': round(float(vet['pnl'].min()) * q),
+                                   'вывод': 'вето не убирает сделок'})
                         continue
                     obs = float(vet['pnl'].mean())
                     null = np.array([float(pool[rng.choice(len(pool), size=len(pool)-k,
                                                            replace=False)].mean())
                                      for _ in range(2000)])
                     pv = float((null >= obs).mean())
-                    vc.append({'тейк': tp, 'порог_ю': ym, 'сделок': len(vet),
-                             'на_сделку': round(obs, 1),
-                             'все_без_вето': round(float(base['pnl'].mean()), 1),
-                             'чистые_без_вето': round(float(bc['pnl'].mean()), 1),
-                             'случайное': round(float(null.mean()), 1),
-                             'нуль_низ': round(float(np.percentile(null, 2.5)), 1),
-                             'нуль_верх': round(float(np.percentile(null, 97.5)), 1),
+                    k2 = spx / ms
+                    vc.append({'тейк': tp_t, 'порог_ю': ym, 'сделок': len(vet),
+                             'на_сделку': round(obs * k2, 1),
+                             'все_без_вето': round(float(base['pnl'].mean()) * k2, 1),
+                             'чистые_без_вето': round(float(bc['pnl'].mean()) * k2, 1),
+                             'случайное': round(float(null.mean()) * k2, 1),
+                             'нуль_низ': round(float(np.percentile(null, 2.5)) * k2, 1),
+                             'нуль_верх': round(float(np.percentile(null, 97.5)) * k2, 1),
                              'p_value': round(pv, 4),
-                             'худшая': round(float(vet['pnl'].min())),
+                             'худшая': round(float(vet['pnl'].min()) * k2),
                              'вывод': 'выделяется' if pv < 0.05 else 'не выделяется'})
             vt[sym] = vc
             print(f'   вето-контроль: {len(vc)} строк, '
-                  f'выделяется {sum(1 for r in vc if r["p_value"] < 0.05)}')
+                  f'выделяется {sum(1 for r in vc if r["p_value"] is not None and r["p_value"] < 0.05)}')
             evs = {s: whale_events(sym, s) for s in ('yur_short', 'yur_long')}
             ev_all = pd.concat([evs['yur_short'], evs['yur_long']],
                                ignore_index=True).sort_values('bar_ts')
-            pool_all = _pool(m, st, ev_all, a.tp, a.window, a.cost)
+            pool_all = _pool(m, st, ev_all, tp_px, a.window, cost_px)
             plans = [('За юриками: продают → шорт', 'yur_short'),
                      ('Против юриков: покупают → шорт', 'yur_long')]
             br = []
@@ -1407,6 +1523,7 @@ def main():
                       + (f"  p={pv}" if pv is not None else ''))
         except Exception as e:
             print(f'   юрлица: {type(e).__name__}: {str(e)[:140]}')
+            import traceback as _tb; _tb.print_exc()
             yd[sym] = []; yb[sym] = []; vt[sym] = []
 
     if not data:
