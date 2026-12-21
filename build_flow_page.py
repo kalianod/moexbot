@@ -106,6 +106,14 @@ def pack(sym):
                        'num': float(r['d_num']) if pd.notna(r['d_num']) else None,
                        'ratio': float(r['ratio']) if pd.notna(r['ratio']) else None})
     ev.sort(key=lambda x: x['i'])
+    _sv=_yv.WHALE_TABLE; _yv.WHALE_TABLE='trubin_whale_flow'; evl=[]
+    for sd in ('yur_short','yur_long'):
+        try: e=whale_events(sym,sd)
+        except Exception: continue
+        for _,r in e.iterrows():
+            i=int(m['dt'].searchsorted(r['bar_ts']))
+            if i<len(m): evl.append({'i':i,'side':sd,'cnt':float(r['d_cnt']),'num':float(r['d_num']),'ratio':None})
+    _yv.WHALE_TABLE=_sv; evl.sort(key=lambda x:x['i'])
     blob = {'t': (m['dt'].astype('int64') // 10**9).tolist(),
             'o': _q(m['open']), 'h': _q(m['high']),
             'l': _q(m['low']), 'c': _q(m['close']),
@@ -511,6 +519,7 @@ padding:3px 8px;border-radius:20px;border:1px solid var(--ln);color:var(--dim)}
 <option value="cnt">контракты</option><option value="num">счета</option></select></div>
 <div class="row"><label>Порог юрлиц ×</label><input type="range" id="ymult" min="0" max="3" step="0.1" value="0"><output id="ymulto">0.0</output></div>
 <div class="row"><label>Мин. контрактов/счёт</label><input type="number" id="yratio" value="0" step="100" min="0"></div>
+<div class="row"><label>Источник событий</label><select id="evsrc"><option value="causal">причинный</option><option value="legacy">legacy</option></select></div>
 <div class="row"><button id="yoverlap" class="on" style="flex:1">Перекрытие позиций</button></div></div>
 
 <div class="grp"><div class="kicker">Выплата и выход</div>
@@ -1237,6 +1246,9 @@ function method(){
 
 function refresh(){TR=allTrades(SYM,P());SEL=null;XR=null;AGC={};SESSIDX=null;
  comparison();method();renderSweep();renderYur();renderVetoCtl();draw();}
+for(const _s in DATA){DATA[_s].events_causal=DATA[_s].events;}
+var _es=$('evsrc'); if(_es){_es.addEventListener('change',function(){var S=DATA[SYM];
+ S.events=_es.value==='legacy'?S.events_legacy:S.events_causal;refresh();});}
 function setSym(s){SYM=s;const S=DATA[s],d=t=>new Date(t*1000).toISOString().slice(0,10);
  $('d1').value=d(S.t[S.t.length-1]);$('d0').value=d(S.t[0]);
  localStorage.setItem('flowsym',s);refresh();}
