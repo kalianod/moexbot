@@ -120,7 +120,7 @@ def pack(sym):
             'v': [int(x) for x in m['volume']],
             'dla': [0 if not np.isfinite(x) else round(float(x)) for x in m['d_la']],
             'dsa': [0 if not np.isfinite(x) else round(float(x)) for x in m['d_sa']],
-            'sessions': sess, 'events': ev}
+            'sessions': sess, 'events': ev, 'events_legacy': evl}
     return blob, m, st
 
 
