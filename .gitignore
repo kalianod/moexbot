@@ -70,3 +70,18 @@ fiz_netpos_veto.csv
 fiz_ticks_CRZ6.csv
 fiz_ticks_CRZ6_own.csv
 fiz_ticks_SiZ6.csv
+
+# FizikBot runtime data
+fizikbot_state.json
+fizikbot_breaker.json
+
+# Diagnostic probes (one-off, not production)
+fizikbot_probe*.py
+fizikbot_recon*.py
+fz_*.py
+spec_probe.py
+fizikbot_token.json
+
+# Logs
+logs/fizikbot_crh7.log
+logs/fizikbot_trades.csv
