@@ -464,6 +464,21 @@ text-align:center;background:var(--scrim);border-radius:12px;backdrop-filter:blu
 padding:3px 8px;border-radius:20px;border:1px solid var(--ln);color:var(--dim)}
 .tag.live{border-color:var(--bull);color:var(--bull)}
 @media(max-width:1080px){.grid{grid-template-columns:1fr}.side{position:static;max-height:none}.two{grid-template-columns:1fr}}
+
+.verdict{display:flex;gap:8px;flex-wrap:wrap;align-items:stretch;margin:10px 0 0}
+.vbadge{display:flex;align-items:center;padding:8px 14px;border-radius:10px;font-weight:800;
+ letter-spacing:.06em;font-size:12px;color:#04121a;background:linear-gradient(120deg,var(--cyan),var(--mag));
+ box-shadow:0 0 18px rgba(34,211,238,.25);animation:vpop .35s ease}
+.vbadge.ok{background:linear-gradient(120deg,var(--bull),var(--cyan))}
+.vbadge.warn{background:linear-gradient(120deg,#f59e0b,var(--mag));color:#1a0d02}
+.vbadge.bad{background:linear-gradient(120deg,var(--bear),#7f1d1d);color:#fff}
+.vflag{display:flex;align-items:center;gap:7px;padding:7px 11px;border-radius:9px;font-size:11.5px;
+ border:1px solid rgba(148,163,184,.22);background:rgba(15,23,42,.55);color:#cbd5e1;animation:vpop .35s ease}
+.vflag i{width:7px;height:7px;border-radius:50%;background:var(--cyan);box-shadow:0 0 8px currentColor;flex:none}
+.vflag.ok i{background:var(--bull)} .vflag.warn i{background:#f59e0b} .vflag.bad i{background:var(--bear)}
+.vflag.ok{border-color:rgba(34,197,94,.35)} .vflag.warn{border-color:rgba(245,158,11,.4)} .vflag.bad{border-color:rgba(239,68,68,.45)}
+.vsum{flex-basis:100%;font-size:11.5px;color:#94a3b8;padding:2px 2px 0}
+@keyframes vpop{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 </style></head><body>
 <nav>
 <span class="brand">FUTOI<i>·</i>FLOW</span>
@@ -481,6 +496,7 @@ padding:3px 8px;border-radius:20px;border:1px solid var(--ln);color:var(--dim)}
 биржевой сессии, порог по среднему прошлых сессий. Юрлица подключаются как подтверждение, вето
 или самостоятельный сигнал. SiZ6: <b>1 пункт = 1 ₽ на контракт</b> (MINSTEP 1.0, STEPPRICE 1.0).</div>
 <div class="chips" id="chips"></div>
+<div class="verdict" id="verdict"></div>
 
 <div class="grid">
 <div class="card side rise">
@@ -932,6 +948,37 @@ function goTrade(d){if(!TR.length)return;
  if($('d1').value<iso(t.en))$('d1').value=iso(t.en);
  XR=[IMAP[t.st]-16,IMAP[t.en]+16];draw();}
 
+function renderVerdict(sh,lo,hi,n,k,p){
+ var el=$('verdict'); if(!el)return;
+ var S=DATA[SYM],cut=Math.floor(S.sessions.length*0.6);
+ var tr=sh.filter(function(t){return t.si<cut;}),te=sh.filter(function(t){return t.si>=cut;});
+ var mt=tr.length?tr.reduce(function(a,t){return a+t.pnl;},0)/tr.length:NaN;
+ var me=te.length?te.reduce(function(a,t){return a+t.pnl;},0)/te.length:NaN;
+ var agree=tr.length>0&&te.length>0&&isFinite(mt)&&isFinite(me)&&((mt>=0)===(me>=0));
+ var sig=n>=3&&isFinite(lo)&&isFinite(hi)&&(lo>0||hi<0);
+ var seq=!p.overlap,stop=p.sl>0,ts=n?k/n:0;
+ var badge,bc;
+ if(!seq){badge='НЕ ОЦЕНКА';bc='bad';}
+ else if(!sig){badge='НУЛЬ НЕ ИСКЛЮЧЁН';bc='warn';}
+ else if(!agree){badge='ПОЛОВИНЫ РАСХОДЯТСЯ';bc='warn';}
+ else if(!stop){badge='ХВОСТ ОТКРЫТ';bc='warn';}
+ else{badge='КАНДИДАТ';bc='ok';}
+ function fl(t,c){return '<span class="vflag '+c+'"><i></i>'+t+'</span>';}
+ var h='<span class="vbadge '+bc+'">'+badge+'</span>';
+ h+=fl(seq?'последовательно · интервал честный':'перекрытие · интервал занижен',seq?'ok':'bad');
+ h+=fl(sig?('интервал целиком '+(lo>0?'выше':'ниже')+' нуля'):'интервал включает 0',sig?'ok':'warn');
+ h+=fl(stop?('стоп '+p.sl+' шагов'):'стопа нет · хвост не ограничен',stop?'ok':'warn');
+ h+=fl('цель '+nf(100*ts,1)+'%'+(ts<0.3?' · прибыль = таймаут-дрейф':''),ts>=0.3?'ok':'warn');
+ var stx,scl;
+ if(tr.length&&te.length){stx=agree?'train/test согласны':'train/test расходятся по знаку';scl=agree?'ok':'warn';}
+ else{stx='мало сделок для разбивки';scl='';}
+ h+=fl(stx,scl);
+ h+=fl('n='+n+(n<30?' · мало сделок':''),n>=30?'ok':'warn');
+ var mean=n?sh.reduce(function(a,t){return a+t.pnl;},0)/n:0;
+ h+='<span class="vsum">'+nf(n)+' сделок, '+nf(mean,1)+' ₽/сд; '+
+  (seq?(sig?'ноль исключён':'ноль не исключён'):'перекрытие: оценка невалидна')+'; '+
+  (stop?'хвост ограничен':'хвост открыт')+'; '+(ts<0.3?'прибыль из таймаутов':'цель берётся часто')+'; '+stx+'.</span>';
+ el.innerHTML=h;}
 function renderChips(sh){
  const n=sh.length,s=sh.reduce((a,t)=>a+t.pnl,0),v=sh.map(t=>t.pnl),[lo,hi]=boot(v);
  const k=sh.filter(t=>t.reason==='take'||t.reason==='win').length,[wl,wh]=wilson(k,n);
@@ -945,6 +992,7 @@ function renderChips(sh){
   ['худшая',n?nf(Math.min(...v),1):'—','neg'],
   ['медиана MAE',n?nf(v.length?sh.map(t=>t.mae).sort((a,b)=>a-b)[(n/2)|0]:0):'—','neu']];
  $('chips').innerHTML=it.map(([l,val,c])=>`<div class="chip ${c}"><b>${val}</b><span>${l}</span></div>`).join('');
+ renderVerdict(sh,lo,hi,n,k,p);
 }
 
 const COLS=[['i','#','l'],['sess','сессия','l'],['dir','сторона','l'],['src','источник','l'],
