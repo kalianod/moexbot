@@ -27,6 +27,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+WHALE_TABLE = 'trubin_whale_flow'  # [causal] генератор ставит _causal
+
 from backtest_fiz_fade_tp import load, session_table
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -58,7 +60,7 @@ def yur_sessions(symbol, smap):
 
 def whale_events(symbol, side):
     c = sqlite3.connect(f'file:{DB}?mode=ro', uri=True)
-    d = pd.read_sql_query("SELECT bar_ts, side, d_cnt, d_num, ratio FROM trubin_whale_flow "
+    d = pd.read_sql_query(f"SELECT bar_ts, side, d_cnt, d_num, ratio FROM {WHALE_TABLE} "
                           "WHERE symbol=? AND flag=1 AND side=? ORDER BY bar_ts",
                           c, params=[symbol, side], parse_dates=['bar_ts'])
     c.close()

@@ -60,6 +60,9 @@ def _q(v):
     nd = 0 if np.allclose(arr, np.round(arr)) else 4
     return [round(float(x), nd) for x in arr]
 
+import backtest_yur_variants as _yv
+_yv.WHALE_TABLE = 'trubin_whale_flow_causal'  # [causal] события без заглядывания вперёд
+
 def pack(sym):
     m = load(sym)
     if m.empty: return None
@@ -1130,6 +1133,7 @@ function renderYur(){
   <div class="warn"><b>Перекрытие.</b> ${nf(S.events.length)} событий на ${ss.length} сессий при
   удержании ${P().win} сессии — позиции массово пересекаются, бутстрап считает их независимыми
   и занижает интервалы. Кнопка «Максимум 1 позиция» даёт последовательную честную оценку.</div>
+  <div class="warn"><b>Событийный слой причинный.</b> События берутся из <code>trubin_whale_flow_causal</code>: порог объёма — расширяющийся перцентиль только по прошлым барам (разогрев 60), без заглядывания вперёд. Legacy-таблица <code>trubin_whale_flow</code> считала перцентиль по всей выборке и завышала эффект: против юриков на CRZ6 +68.7 против +32.4 ₽/сделку, на SiU6 знак менялся с плюса на минус.</div>
   <div class="warn"><b>Дыры в данных.</b> В <code>trubin_daily</code> для SiZ6 17 суток из 145 пустые
   (<code>is_clean=0</code>), последние четыре дня целиком. <code>tradedate</code> не равен биржевой
   сессии: 12.12 и 13.12 относятся к сессии 14.12, поэтому суточные значения агрегированы по сессии.</div>`;
