@@ -45,3 +45,47 @@ def preflight(s, side, limits=None, bar=None, now=None, open_count=None, max_pos
     if bar is not None and (now - bar["begin_utc"]).total_seconds() < C.BAR_SECONDS:
         r.append("бар не завершён")
     return (len(r) == 0), r
+
+
+if __name__ == "__main__":
+    # ДОПОЛНЕНО: самопроверка в песочнице. При import не выполняется.
+    # C.KILL_FLAG и C.STATE_FILE подменяются на временные — реальные файлы не трогаются.
+    import tempfile, pathlib
+    from datetime import timedelta
+    d = pathlib.Path(tempfile.mkdtemp(prefix="fzr_"))
+    _kf, _sf = C.KILL_FLAG, C.STATE_FILE
+    C.KILL_FLAG = d / "kill.flag"; C.STATE_FILE = d / "state.json"
+    now = datetime.now(timezone.utc)
+    LIM = {"futuresLimits": [{"cbpLimit": -100.0, "cbplPlanned": 0},
+                             {"cbpLimit": 4885.03, "cbplPlanned": 4885.03}]}
+    LOW = {"futuresLimits": [{"cbpLimit": 100.0, "cbplPlanned": 100.0}]}
+    base = {"positions": [], "entry_history_ts": [], "daily_loss_rub": 0.0}
+    done_bar = {"begin_utc": now - timedelta(seconds=400)}
+    fresh_bar = {"begin_utc": now}
+    def P(s, lim, bar, oc=0):
+        return preflight(s, "LONG", lim, bar, now, open_count=oc, max_positions=60)[0]
+    ok_fl = free_limit(None) == 0.0 and abs(free_limit(LIM) - 4885.03) < 1e-9
+    ok_go = go_for("LONG") == C.GO_LONG_RUB and go_for("SHORT") == C.GO_SHORT_RUB
+    ok_allow = P(dict(base), LIM, done_bar)
+    S.set_kill("selftest")
+    ok_kill = not P(dict(base), LIM, done_bar)
+    S.clear_kill()
+    ok_low = not P(dict(base), LOW, done_bar)
+    ok_pos = not P(dict(base), LIM, done_bar, oc=60)
+    ok_bar = not P(dict(base), LIM, fresh_bar)
+    ok_hour = not P({**base, "entry_history_ts": [now.timestamp()] * C.MAX_ENTRIES_PER_HOUR}, LIM, done_bar)
+    _dl = C.DAILY_LOSS_LIMIT_RUB; C.DAILY_LOSS_LIMIT_RUB = 10.0
+    ok_loss = not P({**base, "daily_loss_rub": 20.0}, LIM, done_bar)
+    C.DAILY_LOSS_LIMIT_RUB = _dl
+    _ex = C.EXPIRY; C.EXPIRY = now.date()
+    ok_exp = not P(dict(base), LIM, done_bar)
+    C.EXPIRY = _ex
+    ok_cnt = entries_last_hour({"entry_history_ts": [now.timestamp() - 100,
+                                                     now.timestamp() - 7200]}, now.timestamp()) == 1
+    C.KILL_FLAG, C.STATE_FILE = _kf, _sf
+    print("free_limit", ok_fl, "| go", ok_go, "| allow", ok_allow, "| kill", ok_kill, "| low", ok_low)
+    print("pos", ok_pos, "| bar", ok_bar, "| hour", ok_hour, "| loss", ok_loss,
+          "| expiry", ok_exp, "| count", ok_cnt)
+    print("SELFTEST_OK" if all([ok_fl, ok_go, ok_allow, ok_kill, ok_low, ok_pos, ok_bar,
+                                ok_hour, ok_loss, ok_exp, ok_cnt]) else "SELFTEST_FAIL")
+    print("песочница:", d, "— реальные state/kill не тронуты")
