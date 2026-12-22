@@ -1,6 +1,6 @@
 """fizikbot_engine.py — цикл CRH7. DRY: перекрытие позиций (статистика по каждому событию).
 LIVE: одна позиция. Причинный вход по рынку при получении снапшота."""
-import json, logging, sqlite3
+import json, logging, sqlite3, requests  # ДОПОЛНЕНО: requests для свежей цены
 from datetime import datetime, timedelta, timezone
 import pandas as pd
 import fizikbot_config as C, fizikbot_costs as K, fizikbot_state as S
@@ -18,11 +18,27 @@ CREATE TABLE IF NOT EXISTS journal(
 CREATE INDEX IF NOT EXISTS ix_journal_ts ON journal(ts);
 """
 
+class _DropForeignSiWarning(logging.Filter):
+    """ДОПОЛНЕНО: общий клиент БКС предупреждает про ГО по Si (~12700 RUB),
+    а бот торгует CRH7 (ГО ~2776). Сообщение нерелевантно. Общий клиент не меняем."""
+    def filter(self, record):
+        try:
+            return "контракту Si" not in record.getMessage()
+        except Exception:
+            return True
+
+
 def setup_log():
     C.LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    # ДОПОЛНЕНО: фильтр на обработчики — перехватывает и записи стороннего
+    # клиента, приходящие через propagate в root.
+    fh = logging.FileHandler(C.LOG_FILE, encoding="utf-8")
+    sh = logging.StreamHandler()
+    flt = _DropForeignSiWarning()
+    fh.addFilter(flt); sh.addFilter(flt)
     logging.basicConfig(level=logging.INFO, force=True,
         format="%(asctime)s %(levelname)s %(message)s",
-        handlers=[logging.FileHandler(C.LOG_FILE, encoding="utf-8"), logging.StreamHandler()])
+        handlers=[fh, sh])
 
 def db():
     con = sqlite3.connect(str(C.DB_FILE), timeout=30)
@@ -82,6 +98,43 @@ class Engine:
         half = C.SPREAD_TICKS * C.PRICE_STEP / 2.0
         return round(float(last["close"]) + (half if d == "long" else -half), C.PRICE_SCALE)
 
+    def last_api_price(self):
+        """ДОПОЛНЕНО: свежая цена из API БКС — close формирующегося бара.
+        None если breaker разомкнут или API недоступен (тогда откат на кэш)."""
+        if not N.breaker_ok():
+            return None
+        try:
+            now = datetime.now(timezone.utc)
+            prm = {"classCode": C.CLASS_CODE, "ticker": C.SYMBOL, "timeFrame": "M5",
+                   "startDate": (now - timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                   "endDate": now.strftime("%Y-%m-%dT%H:%M:%SZ")}
+            r = requests.get(C.CANDLES_URL, params=prm,
+                             headers=self.client().get_headers(), timeout=10)
+            r.raise_for_status()
+            bars = r.json().get("bars", [])
+            if not bars:
+                return None
+            bars.sort(key=lambda x: x["time"])   # API отдаёт новейшими вперёд
+            return float(bars[-1]["close"])
+        except Exception:
+            return None
+
+    def decision_price(self, last, d):
+        """ДОПОЛНЕНО: цена на момент фактического решения, а не close устаревшего бара.
+        Возвращает (цена, источник, лаг_сек, отклонение_от_close_в_шагах).
+        Отклонение > 0 = хуже опорной цены."""
+        ref = float(last["close"])
+        api = self.last_api_price()
+        src = "api" if api is not None else "cache"
+        base = ref if api is None else api
+        # ИЗМЕНЕНО (вариант A): сдвиг на полспреда убран. Спред учитывается
+        # один раз в trade_cost_rub() как SPREAD_TICKS * TICK_VALUE_RUB за круг.
+        px = round(base, C.PRICE_SCALE)
+        closed_at = pd.Timestamp(last["dt"]) + timedelta(minutes=5)
+        lag = (now_msk() - closed_at).total_seconds()
+        slip = ((px - ref) if d == "long" else (ref - px)) / C.PRICE_STEP
+        return px, src, round(lag, 1), round(slip, 1)
+
     def max_positions(self):
         return C.MAX_OPEN_POSITIONS_OVERLAP if self.st.get("overlap") else C.MAX_OPEN_POSITIONS
 
@@ -94,19 +147,23 @@ class Engine:
                               open_count=len(self.st["positions"]), max_positions=self.max_positions())
         if not ok:
             self.journal("skip", "; ".join(why), dir=d, bar=str(last["dt"])); return
-        px = self.entry_price(last, d); sgn = 1 if d == "long" else -1
+        # ИЗМЕНЕНО: цена момента решения (entry_price сохранён без изменений)
+        px, psrc, plag, pslip = self.decision_price(last, d); sgn = 1 if d == "long" else -1
         self.st["positions"].append({
             "dir": d, "entry": px,
             "tp": round(px + sgn * C.TP_STEPS * C.PRICE_STEP, C.PRICE_SCALE),
             "sl": round(px - sgn * C.SL_STEPS * C.PRICE_STEP, C.PRICE_SCALE),
             "entry_bar": str(last["dt"]), "sess": last["sess"], "mode": self.st["mode"],
             "opened_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "bars_held": 0, "mfe": 0.0, "mae": 0.0})
+            "bars_held": 0, "mfe": 0.0, "mae": 0.0,
+            # ДОПОЛНЕНО: источник цены, лаг решения, проскальзывание
+            "price_src": psrc, "entry_lag_sec": plag, "slip_steps": pslip})
         S.mark_bar(self.st, str(last["dt"]))
         self.st.setdefault("entry_history_ts", []).append(datetime.now(timezone.utc).timestamp())
         self.journal("entry", "Вход %s @ %.3f" % (d.upper(), px),
                      tp=self.st["positions"][-1]["tp"], sl=self.st["positions"][-1]["sl"],
-                     bar=str(last["dt"]), open_now=len(self.st["positions"]))
+                     bar=str(last["dt"]), open_now=len(self.st["positions"]),
+                     src=psrc, lag_sec=plag, slip_steps=pslip)
 
     def close_pos(self, idx, px, reason, exit_bar):
         p = self.st["positions"][idx]
@@ -116,7 +173,7 @@ class Engine:
                          "reason,mode,entry_bar,exit_bar,slip) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (p["opened_at"], datetime.now(timezone.utc).isoformat(timespec="seconds"), p["dir"],
              C.QUANTITY, p["entry"], px, gross, costs, net, reason, p["mode"],
-             p["entry_bar"], str(exit_bar), 0.0))
+             p["entry_bar"], str(exit_bar), p.get("slip_steps", 0.0)))
         self.con.commit()
         if net < 0:
             self.st["daily_loss_rub"] = self.st.get("daily_loss_rub", 0.0) + abs(net)

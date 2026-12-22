@@ -35,7 +35,7 @@ PROFIT_SAFETY_FACTOR = 1.5
 
 # Риск
 DAILY_LOSS_LIMIT_RUB = 0.0
-MAX_ENTRIES_PER_HOUR = 12
+MAX_ENTRIES_PER_HOUR = 60
 
 # Данные и цикл
 BAR_PERIOD = "5min"
@@ -61,4 +61,7 @@ DRY_FREE_LIMIT_RUB = 4885.03
 
 # Перекрытие позиций в DRY RUN
 DRY_OVERLAP = True
-MAX_OPEN_POSITIONS_OVERLAP = 12
+MAX_OPEN_POSITIONS_OVERLAP = 60
+
+# ДОПОЛНЕНО: URL свечей БКС — свежая цена момента решения
+CANDLES_URL = "https://be.broker.ru/trade-api-market-data-connector/api/v1/candles-chart"
