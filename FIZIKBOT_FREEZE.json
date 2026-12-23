@@ -1,0 +1,50 @@
+{
+ "frozen_at_utc": "2026-12-23T17:42:59+00:00",
+ "head_commit": "58216c8928fb2fb2d6c74129f69e91bc85f18c44",
+ "trading_logic_commits": {
+  "fizikbot_engine.py": "84415e51492bf7f41e80f182d11353f7aabac68e",
+  "fizikbot_config.py": "26983eca09b06c452967035eecee77a022df12f7"
+ },
+ "params_from_config": {
+  "SYMBOL": "CRH7",
+  "CLASS_CODE": "SPBFUT",
+  "TP_STEPS": 350,
+  "SL_STEPS": 425,
+  "HOLD_SESSIONS": 3,
+  "QUANTITY": 1,
+  "PRICE_STEP": 0.001,
+  "PRICE_SCALE": 3,
+  "TICK_VALUE_RUB": 1.0,
+  "SPREAD_TICKS": 1,
+  "BROKER_FEE_RUB": 1.2,
+  "EXCHANGE_FEE_RUB": 0.59,
+  "MONTHLY_FEE_RUB": 299.0,
+  "SAFE_MODE": true,
+  "MAX_OPEN_POSITIONS": 1,
+  "MAX_OPEN_POSITIONS_OVERLAP": 60,
+  "MAX_ENTRIES_PER_HOUR": 60,
+  "DRY_OVERLAP": true,
+  "GO_LONG_RUB": 2775.86,
+  "GO_SHORT_RUB": 2881.59,
+  "EXPIRY": "2027-03-18"
+ },
+ "params_not_found_in_config": [],
+ "research_costs_steps": 3,
+ "real_costs_rub_per_round": 4.58,
+ "entry_convention_live": "цена момента решения из API БКС, лаг 29с-4м29с",
+ "entry_convention_research": "open следующего бара после бара события",
+ "watch_metric": "валовая прибыль на сделку против 4.58 руб",
+ "viability_threshold_rub_per_trade": 10.0,
+ "rule": "торговую логику во время накопления не менять; только запись в журнал",
+ "baseline_crz6_cap4_netting_real_costs": {
+  "full": 7267,
+  "train": 7156,
+  "test": 111
+ },
+ "baseline_crz6_sequential_real_costs": {
+  "full": 591,
+  "train": 823,
+  "test": -232
+ },
+ "note": "предыдущий коммит 58216c8 содержал пустой манифест из-за TypeError на datetime.date; исправлено здесь"
+}
