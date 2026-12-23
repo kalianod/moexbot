@@ -85,3 +85,6 @@ fizikbot_token.json
 # Logs
 logs/fizikbot_crh7.log
 logs/fizikbot_trades.csv
+
+# ДОПОЛНЕНО: исследовательская страница ADX — исключения из ignore
+!fizikbot_adx_lab.html

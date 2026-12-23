@@ -135,6 +135,53 @@ class Engine:
         slip = ((px - ref) if d == "long" else (ref - px)) / C.PRICE_STEP
         return px, src, round(lag, 1), round(slip, 1)
 
+    @staticmethod
+    def _adx_last(h, l, c, n):
+        """ДОПОЛНЕНО: ADX/DI по Уайлдеру, последнее значение. Только для журнала."""
+        hs = pd.Series(h); ls = pd.Series(l); cs = pd.Series(c)
+        ph = hs.shift(1).fillna(hs.iloc[0]); pl = ls.shift(1).fillna(ls.iloc[0])
+        pc = cs.shift(1).fillna(cs.iloc[0])
+        tr = pd.concat([hs - ls, (hs - pc).abs(), (ls - pc).abs()], axis=1).max(axis=1)
+        up = hs - ph; dn = pl - ls
+        pdm = up.where((up > dn) & (up > 0), 0.0)
+        mdm = dn.where((dn > up) & (dn > 0), 0.0)
+        w = lambda x: x.ewm(alpha=1.0 / n, adjust=False).mean()
+        trs = w(tr).replace(0, float("nan"))
+        pdi = 100 * w(pdm) / trs; mdi = 100 * w(mdm) / trs
+        den = (pdi + mdi).replace(0, float("nan"))
+        dx = 100 * (pdi - mdi).abs() / den
+        adx = dx.fillna(0.0).ewm(alpha=1.0 / n, adjust=False).mean()
+        f = lambda v: round(float(v), 2) if v == v else 0.0
+        return f(adx.iloc[-1]), f(pdi.iloc[-1]), f(mdi.iloc[-1])
+
+    def entry_indicators(self, last):
+        """ДОПОЛНЕНО: признаки на момент входа для журнала DRY.
+        На торговую логику НЕ влияют — только запись. Значения причинны:
+        считаются по барам до последнего завершённого включительно, что совпадает
+        с shift(1) в fizikbot_adaptive.build(). Нужно для честной проверки гипотез
+        на данных, накопленных ВПЕРЁД по времени, без подгонки задним числом."""
+        try:
+            m = getattr(self, "_m", None)
+            if m is None or m.empty:
+                return {}
+            pos = m.index[m["dt"] == last["dt"]]
+            if not len(pos):
+                return {}
+            w = m.iloc[:int(pos[0]) + 1]
+            if len(w) < 100:
+                return {}
+            h = w["high"].to_numpy(float); l = w["low"].to_numpy(float); c = w["close"].to_numpy(float)
+            out = {"atr96": round(float(pd.Series((h - l) / C.PRICE_STEP).tail(96).median()), 2)}
+            net = abs(c[-1] - c[-73]); path = float(pd.Series(c).diff().abs().tail(72).sum())
+            out["er72"] = round(float(net / path), 4) if path > 0 else 0.0  # FIX: np.float64 -> float
+            out["drift72"] = 1 if c[-1] > c[-73] else (-1 if c[-1] < c[-73] else 0)
+            for n in (14, 48):
+                a, pp, qq = self._adx_last(h, l, c, n)
+                out["adx%d" % n] = a; out["pdi%d" % n] = pp; out["mdi%d" % n] = qq
+            return out
+        except Exception:
+            return {}
+
     def max_positions(self):
         return C.MAX_OPEN_POSITIONS_OVERLAP if self.st.get("overlap") else C.MAX_OPEN_POSITIONS
 
@@ -149,6 +196,7 @@ class Engine:
             self.journal("skip", "; ".join(why), dir=d, bar=str(last["dt"])); return
         # ИЗМЕНЕНО: цена момента решения (entry_price сохранён без изменений)
         px, psrc, plag, pslip = self.decision_price(last, d); sgn = 1 if d == "long" else -1
+        ind = self.entry_indicators(last)  # ДОПОЛНЕНО: признаки в журнал, логику не меняют
         self.st["positions"].append({
             "dir": d, "entry": px,
             "tp": round(px + sgn * C.TP_STEPS * C.PRICE_STEP, C.PRICE_SCALE),
@@ -157,13 +205,13 @@ class Engine:
             "opened_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "bars_held": 0, "mfe": 0.0, "mae": 0.0,
             # ДОПОЛНЕНО: источник цены, лаг решения, проскальзывание
-            "price_src": psrc, "entry_lag_sec": plag, "slip_steps": pslip})
+            "price_src": psrc, "entry_lag_sec": plag, "slip_steps": pslip, **ind})
         S.mark_bar(self.st, str(last["dt"]))
         self.st.setdefault("entry_history_ts", []).append(datetime.now(timezone.utc).timestamp())
         self.journal("entry", "Вход %s @ %.3f" % (d.upper(), px),
                      tp=self.st["positions"][-1]["tp"], sl=self.st["positions"][-1]["sl"],
                      bar=str(last["dt"]), open_now=len(self.st["positions"]),
-                     src=psrc, lag_sec=plag, slip_steps=pslip)
+                     src=psrc, lag_sec=plag, slip_steps=pslip, **ind)
 
     def close_pos(self, idx, px, reason, exit_bar):
         p = self.st["positions"][idx]
@@ -202,6 +250,7 @@ class Engine:
 
     def step(self):
         m = self.bars()
+        self._m = m  # ДОПОЛНЕНО: кэш баров для индикаторов входа
         if m.empty:
             self.journal("warn", "нет баров по символу"); return
         done = m[m["dt"] + timedelta(minutes=5) <= now_msk()]

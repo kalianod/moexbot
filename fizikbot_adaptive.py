@@ -268,3 +268,99 @@ def main_filters(symbol="CRZ6", entry_mode="causal", tp=350):
               f"{int((t.reason=='take').sum()):7d}{d:10.0f}{ci[0]:9.0f}{ci[1]:9.0f}{p:8.3f}")
     print("\nБаза последовательно, первые 5 сделок:")
     print(base.head(5).to_string(index=False))
+
+
+# --- ДОПОЛНЕНО: ADX / DI по Уайлдеру, причинно (shift 1 бар) ---
+def _wilder(x, n):
+    return pd.Series(x).ewm(alpha=1.0 / n, adjust=False).mean().to_numpy()
+
+
+def adx_di(m, n=14):
+    h = m["high"].to_numpy(float); l = m["low"].to_numpy(float); c = m["close"].to_numpy(float)
+    ph = np.concatenate(([h[0]], h[:-1])); pl = np.concatenate(([l[0]], l[:-1])); pc = np.concatenate(([c[0]], c[:-1]))
+    tr = np.maximum(h - l, np.maximum(np.abs(h - pc), np.abs(l - pc)))
+    up = h - ph; dn = pl - l
+    pdm = np.where((up > dn) & (up > 0), up, 0.0)
+    mdm = np.where((dn > up) & (dn > 0), dn, 0.0)
+    trs = _wilder(tr, n); trs = np.where(trs == 0, np.nan, trs)
+    pdi = 100 * _wilder(pdm, n) / trs
+    mdi = 100 * _wilder(mdm, n) / trs
+    s = pdi + mdi
+    dx = 100 * np.abs(pdi - mdi) / np.where(s == 0, np.nan, s)
+    adx = _wilder(np.nan_to_num(dx, nan=0.0), n)
+    sh = lambda a: pd.Series(a).shift(1).to_numpy()
+    return sh(adx), sh(pdi), sh(mdi)
+
+
+def build_adx(symbol="CRZ6", entry_mode="causal", n=14):
+    """Таблица событий + ADX/DI на момент входа (сопоставление по времени бара входа)."""
+    df = build(symbol, entry_mode)
+    _, m = E.load_bars(symbol)
+    m = m.dropna(subset=["sess"]).reset_index(drop=True)
+    a, p, q = adx_di(m, n)
+    keys = m["dt"].astype(str).str[:16].tolist()
+    lut = {k: (a[i], p[i], q[i]) for i, k in enumerate(keys)}
+    vals = [lut.get(d, (np.nan, np.nan, np.nan)) for d in df["entry_dt"]]
+    df["adx"] = [v[0] for v in vals]; df["pdi"] = [v[1] for v in vals]; df["mdi"] = [v[2] for v in vals]
+    return df
+
+
+def pol_adx_scale(df, k, ref=25.0, tmin=50, tmax=350):
+    """Тейк обратно пропорционален ADX: сильный тренд -> меньше тейк."""
+    a = np.nan_to_num(df["atr"].to_numpy(), nan=np.nanmedian(df["atr"]))
+    x = np.clip(np.nan_to_num(df["adx"].to_numpy(), nan=ref), 5, 100)
+    return np.clip(np.round(k * a * ref / x), tmin, tmax)
+
+
+def aligned_di(df):
+    p = df["pdi"].to_numpy(); q = df["mdi"].to_numpy(); d = df["dir"].to_numpy()
+    return ((d == "long") & (p > q)) | ((d == "short") & (q > p))
+
+
+def main_adx(symbol="CRZ6", entry_mode="causal", n=14, tp=350):
+    df = build_adx(symbol, entry_mode, n)
+    bp, _ = outcome(df, pol_fixed(df, tp))
+    x = df["adx"].fillna(0).to_numpy()
+    print(f"=== ADX({n}) | {symbol} | вход={entry_mode} | событий={len(df)} | база TP={tp} ===")
+    ok = df[["er", "adx"]].dropna()
+    # ИЗМЕНЕНО: Spearman = Пирсон по рангам. В venv нет scipy, а pandas
+    # для method="spearman" требует scipy.stats.spearmanr. Результат идентичен.
+    rho_s = ok["er"].rank().corr(ok["adx"].rank())
+    print("ADX медиана %.1f | корреляция с ER: Pearson %.3f, Spearman %.3f"
+          % (ok.adx.median(), ok.er.corr(ok.adx), rho_s))
+    print("\n--- БАЗА по бакетам ADX (разделяет ли ADX прибыльность?) ---")
+    for nm, mask in [("ADX<15", x < 15), ("15-25", (x >= 15) & (x < 25)),
+                     ("25-40", (x >= 25) & (x < 40)), (">=40", x >= 40)]:
+        if mask.sum():
+            print(f"  {nm:8s} событий={int(mask.sum()):4d} итог={bp[mask].sum():9.0f} "
+                  f"сред={bp[mask].mean():7.1f}")
+    rows = []
+    def add(nm, sub, tpv):
+        pnl, _ = outcome(sub, tpv)
+        d, ci, p = boot_vs(pnl, sub["sess"].to_numpy(), bp, df["sess"].to_numpy())
+        tr = sub["sess"].to_numpy() < SPLIT
+        btr = bp[df["sess"].to_numpy() < SPLIT].sum(); bte = bp[df["sess"].to_numpy() >= SPLIT].sum()
+        rows.append({"политика": nm, "сделок": len(sub), "итого": round(pnl.sum(), 0),
+                     "сред": round(pnl.mean(), 1), "Δ": round(d, 0),
+                     "CI5": round(ci[0], 0), "CI95": round(ci[1], 0), "P(Δ>0)": round(p, 3),
+                     "Δtrain": round(pnl[tr].sum() - btr, 0), "Δtest": round(pnl[~tr].sum() - bte, 0)})
+    for T in (20, 25, 30, 40):
+        sub = df[x <= T].reset_index(drop=True)
+        add(f"E пропуск ADX>{T}", sub, pol_fixed(sub, tp))
+    for k in (12, 16, 24):
+        add(f"F k={k} ref25", df, pol_adx_scale(df, k))
+    al = aligned_di(df)
+    for a in (140, 180, 220):
+        add(f"G DI against={a}", df, np.where(al, tp, a).astype(float))
+    out = pd.DataFrame(rows).sort_values("Δ", ascending=False)
+    print("\n--- ПОЛИТИКИ (перекрытие) ---")
+    print(out.to_string(index=False))
+    good = out[(out["Δ"] > 0) & (out["P(Δ>0)"] >= 0.95) & (out["CI5"] > 0)
+               & (out["Δtrain"] > 0) & (out["Δtest"] > 0)]
+    print("\nПрошли ВСЕ критерии приёмки:", len(good))
+    if len(good):
+        print(good.to_string(index=False))
+        print("-> следующий шаг: проверка в последовательном режиме")
+    else:
+        print("-> отклонено. В последовательный режим не переносим.")
+    out.to_csv("/home/kalian/moexbot/logs/fizikbot_adx_%d.csv" % n, index=False)
