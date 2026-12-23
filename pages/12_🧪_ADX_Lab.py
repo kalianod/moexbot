@@ -52,7 +52,16 @@ with c3:
                 'E пропуск ADX&gt;20 окно 48 → <b>26 144 ₽</b> (Δ+2 426). '
                 'Совпадают с <b>fizikbot_adaptive.main_adx()</b>.</div>', unsafe_allow_html=True)
 
-components.html(raw, height=int(height), scrolling=True)
+# ОБНОВЛЕНО: st.iframe вместо устаревшего components.html (срок удаления 2026-06-01
+# уже прошёл). Сигнатура снята по факту на Streamlit 1.60.0:
+#   st.iframe(src: str|Path, *, width='stretch', height='content', tab_index=None)
+# параметра scrolling нет; локальный Path поддерживается по документации функции.
+# Фолбэк на components.html сохранён для старых версий — импорт остаётся используемым.
+_iframe = getattr(st, "iframe", None)
+if callable(_iframe):
+    _iframe(HTML, height=int(height))
+else:
+    components.html(raw, height=int(height), scrolling=True)
 
 st.caption("Если фрейм пустой — скачайте HTML кнопкой выше и откройте локально: "
            "страница полностью автономна, внешних зависимостей нет.")
