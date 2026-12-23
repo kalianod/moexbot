@@ -479,6 +479,21 @@ padding:3px 8px;border-radius:20px;border:1px solid var(--ln);color:var(--dim)}
 .vflag.ok{border-color:rgba(34,197,94,.35)} .vflag.warn{border-color:rgba(245,158,11,.4)} .vflag.bad{border-color:rgba(239,68,68,.45)}
 .vsum{flex-basis:100%;font-size:11.5px;color:#94a3b8;padding:2px 2px 0}
 @keyframes vpop{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+.verdict{display:flex;gap:8px;flex-wrap:wrap;align-items:stretch;margin:10px 0 0}
+.vbadge{display:flex;align-items:center;padding:8px 14px;border-radius:10px;font-weight:800;
+ letter-spacing:.06em;font-size:12px;color:#04121a;background:linear-gradient(120deg,var(--cyan),var(--mag));
+ box-shadow:0 0 18px rgba(34,211,238,.25);animation:vpop .35s ease}
+.vbadge.ok{background:linear-gradient(120deg,var(--bull),var(--cyan))}
+.vbadge.warn{background:linear-gradient(120deg,#f59e0b,var(--mag));color:#1a0d02}
+.vbadge.bad{background:linear-gradient(120deg,var(--bear),#7f1d1d);color:#fff}
+.vflag{display:flex;align-items:center;gap:7px;padding:7px 11px;border-radius:9px;font-size:11.5px;
+ border:1px solid rgba(148,163,184,.22);background:rgba(15,23,42,.55);color:#cbd5e1;animation:vpop .35s ease}
+.vflag i{width:7px;height:7px;border-radius:50%;background:var(--cyan);box-shadow:0 0 8px currentColor;flex:none}
+.vflag.ok i{background:var(--bull)} .vflag.warn i{background:#f59e0b} .vflag.bad i{background:var(--bear)}
+.vflag.ok{border-color:rgba(34,197,94,.35)} .vflag.warn{border-color:rgba(245,158,11,.4)} .vflag.bad{border-color:rgba(239,68,68,.45)}
+.vsum{flex-basis:100%;font-size:11.5px;color:#94a3b8;padding:2px 2px 0}
+@keyframes vpop{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 </style></head><body>
 <nav>
 <span class="brand">FUTOI<i>·</i>FLOW</span>
@@ -496,6 +511,7 @@ padding:3px 8px;border-radius:20px;border:1px solid var(--ln);color:var(--dim)}
 биржевой сессии, порог по среднему прошлых сессий. Юрлица подключаются как подтверждение, вето
 или самостоятельный сигнал. SiZ6: <b>1 пункт = 1 ₽ на контракт</b> (MINSTEP 1.0, STEPPRICE 1.0).</div>
 <div class="chips" id="chips"></div>
+<div class="verdict" id="verdict"></div>
 <div class="verdict" id="verdict"></div>
 
 <div class="grid">

@@ -16,7 +16,7 @@ IDX = {'MOEXOG':'Нефть и газ','MOEXFN':'Финансы','MOEXMM':'Ме�
        'MOEXCN':'Потребительские товары','MOEXCH':'Химия и нефтехимия'}
 
 def fetch(idx):
-    s = requests.Session(); s.verify = False
+    s = requests.Session(); s.verify = True
     url = f'https://iss.moex.com/iss/statistics/engines/stock/markets/index/analytics/{idx}.json'
     rows = []; start = 0
     for _ in range(10):
